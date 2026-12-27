@@ -108,10 +108,19 @@ def downloads(hwnd,key):
             $dir.GetCurrentPattern($v).SetValue($env:GOBRO_LOCAL_TEST_DIR)
             $dir.SetFocus()
             if($dir.GetCurrentPattern($v).Current.Value -ne $env:GOBRO_LOCAL_TEST_DIR){throw 'Directory mismatch'}
+            if($env:GOBRO_LOCAL_MODE -eq 'cancel'){
+                $submit=Get-TestElement 'cancelSave'
+            }else{
+                $submit=$root.FindFirst([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty,'Сохранить'))
+            }
+            $submit.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
             """%hwnd
             subprocess.run(['powershell.exe','-NoProfile','-Command',script],check=True,stdout=1,stderr=1,
-                creationflags=subprocess.CREATE_NO_WINDOW,env=dict(os.environ,GOBRO_LOCAL_TEST_DIR=str(directory)))
-            key(27 if mode=='cancel' else 13)
+                creationflags=subprocess.CREATE_NO_WINDOW,env=dict(os.environ,GOBRO_LOCAL_TEST_DIR=str(directory),GOBRO_LOCAL_MODE=mode))
+            if mode=='save':
+                for _ in range(50):
+                    if target.is_file():break
+                    time.sleep(.1)
             time.sleep(.9)
             if mode!='cancel':key(27)
             time.sleep(.8)
