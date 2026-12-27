@@ -1,0 +1,183 @@
+use serde::{Deserialize,Serialize};
+use std::{fs,io::{self,Write},path::Path};
+use tauri::Url;
+
+fn heroes()->Option<std::path::PathBuf>{
+    [r"D:\SteamLibrary",r"C:\Program Files (x86)\Steam"].into_iter()
+        .map(|dir|Path::new(dir).join(r"steamapps\common\dota 2 beta\game\dota\panorama\videos\heroes"))
+        .find(|dir|dir.is_dir())
+}
+fn hero_id(name:&str)->bool{
+    (1..=80).contains(&name.len())&&name.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'_')
+}
+pub fn portraits()->Vec<String>{
+    let Some(entries)=heroes().and_then(|dir|fs::read_dir(dir).ok()) else{return vec![]};
+    let mut list:Vec<_>=entries.flatten().filter_map(|entry|{
+        if !entry.file_type().ok()?.is_file(){return None}
+        let name=entry.file_name();
+        let id=name.to_str()?.strip_prefix("npc_dota_hero_")?.strip_suffix(".webm")?;
+        hero_id(id).then(||id.to_owned())
+    }).collect();
+    list.sort();
+    list
+}
+pub fn portrait(id:&str)->io::Result<Vec<u8>>{
+    use std::io::Read;
+    if !hero_id(id){return Err(io::ErrorKind::InvalidInput.into())}
+    let dir=heroes().ok_or(io::ErrorKind::NotFound)?.canonicalize()?;
+    let path=dir.join(format!("npc_dota_hero_{id}.webm")).canonicalize()?;
+    if path.parent()!=Some(&dir)||!path.is_file(){return Err(io::ErrorKind::PermissionDenied.into())}
+    const LIMIT:u64=16*1024*1024;
+    let mut bytes=Vec::new();
+    fs::File::open(path)?.take(LIMIT+1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64>LIMIT||!bytes.starts_with(&[0x1a,0x45,0xdf,0xa3]){
+        return Err(io::ErrorKind::InvalidData.into())
+    }
+    Ok(bytes)
+}
+#[test]
+fn portrait_names(){
+    assert!(hero_id("antimage_persona1"));
+    for bad in ["","../other",r"..\file","foo:stream","axe.webm","%2f"]{assert!(!hero_id(bad))}
+}
+
+#[derive(Default,Serialize,Deserialize,Debug,PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    #[serde(default)]
+    pub frequent:bool,
+    #[serde(default)]
+    pub rules:Rules,
+    pub search:String,
+    pub hidden:Vec<String>,
+    pub links:Vec<(String,String)>
+}
+#[derive(Clone,Default,Serialize,Deserialize,Debug,PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Rules{
+    pub enabled:bool,
+    pub hosts:Vec<String>,
+    pub exceptions:Vec<String>
+}
+impl Rules{
+    pub fn valid(&self)->bool{
+        self.hosts.len()<=500 && self.exceptions.len()<=500 &&
+        self.hosts.iter().all(|s|s.len()<=253 && s.split('.').all(|part|
+            !part.is_empty() && part.len()<=63 && !part.starts_with('-') && !part.ends_with('-') &&
+            part.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'-'))) &&
+        self.exceptions.iter().all(|s|s.len()<=512 && Url::parse(s).is_ok_and(|u|allowed(&u)&&u.origin().ascii_serialization()==*s))
+    }
+    pub fn blocks(&self,resource:&Url,top:&str)->bool{
+        if !self.enabled || !matches!(resource.scheme(),"http"|"https") || self.exceptions.iter().any(|s|s==top){return false}
+        let host=resource.host_str().unwrap_or("").trim_end_matches('.');
+        self.hosts.iter().any(|s|host==s||host.strip_suffix(s).is_some_and(|prefix|prefix.ends_with('.')))
+    }
+}
+
+pub fn allowed(u:&Url)->bool{
+    matches!(u.scheme(),"http"|"https") && u.username().is_empty() && u.password().is_none()
+    && u.host_str().is_some_and(|h| !matches!(h.trim_end_matches('.'),"tauri.localhost"|"ipc.localhost"|"asset.localhost"))
+}
+fn template(s:&str)->bool{
+    let Some((before,_))=s.split_once("{q}") else{return false};
+    s.matches("{q}").count()==1 && before.contains('?') && !before.contains('#') &&
+    !s.contains(['\r','\n','\\',' ']) && Url::parse(&s.replace("{q}","x")).is_ok_and(|u|allowed(&u)&&(u.scheme()=="https"||u.host_str()==Some("127.0.0.1")))
+}
+pub const BRAVE:&str="https://search.brave.com/search?q={q}";
+impl Settings {
+    fn valid(&self)->bool{
+        self.rules.valid() && (self.search.is_empty()||template(&self.search)) && self.hidden.iter().all(|v|matches!(v.as_str(),"clock"|"field"|"links"|"background"))
+        && self.links.iter().all(|(name,s)|!name.trim().is_empty()&&name.len()<=240&&Url::parse(s).is_ok_and(|u|allowed(&u)))
+    }
+}
+#[test]
+fn filtering(){
+    let mut r=Rules{enabled:true,hosts:vec!["ads.test".into()],exceptions:vec!["https://a.test".into()]};
+    assert!(r.valid());
+    let u=Url::parse("https://cdn.ads.test./script.js").unwrap();
+    assert!(r.blocks(&u,"https://a.test:8080"));
+    assert!(!r.blocks(&u,"https://a.test"));
+    assert!(!r.blocks(&Url::parse("https://noads.test/").unwrap(),""));
+    r.enabled=false;
+    assert!(!r.blocks(&u,""));
+    r.hosts.push("*".into());
+    assert!(!r.valid());
+    let old:Settings=serde_json::from_str(r#"{"search":"","hidden":[],"links":[]}"#).unwrap();
+    assert_eq!(old,Settings::default());
+}
+pub fn load(dir:&Path)->io::Result<Settings>{
+    let bytes=match fs::read(dir.join("settings.json")){
+        Err(e) if e.kind()==io::ErrorKind::NotFound=>return Ok(Settings{search:BRAVE.into(),..Settings::default()}),
+        other=>other?
+    };
+    let s:Settings=serde_json::from_slice(&bytes)?;
+    if !s.valid(){return Err(io::Error::other("Недопустимые настройки"))}
+    Ok(s)
+}
+pub fn save(dir:&Path,s:&Settings)->io::Result<()>{
+    if !s.rules.valid(){return Err(io::Error::other("Проверьте список доменов и исключений"))}
+    if !s.valid(){return Err(io::Error::other("Проверьте ссылку или шаблон поиска с {q} в параметрах"))}
+    load(dir).map_err(|_|io::Error::other("Файл настроек повреждён или недоступен. Оригинал сохранён."))?;
+    let tmp=dir.join("settings.tmp");
+    let mut f=fs::File::create(&tmp)?;
+    f.write_all(&serde_json::to_vec(s)?)?;
+    f.sync_all()?;
+    drop(f);
+    fs::rename(tmp,dir.join("settings.json"))
+}
+
+pub fn resolve(input:&str,search:&str)->Result<String,&'static str>{
+    let s=input.trim();
+    let err="Введите адрес HTTP или HTTPS либо поисковый запрос";
+    if s.is_empty()||s.contains('\\')||s.starts_with('/')||s.chars().any(char::is_control){return Err(err)}
+    let host=s.split(['/', '?','#']).next().unwrap();
+    let explicit=s.to_ascii_lowercase().starts_with("https://")||s.to_ascii_lowercase().starts_with("http://");
+    let local=matches!(host.split(':').next(),Some("localhost"|"127.0.0.1"))||host.starts_with("[::1]");
+    let url=if explicit {s.to_owned()} else if !host.contains(char::is_whitespace)&&(local||host.contains('.')||host.starts_with('[')){
+        if host.contains('@'){return Err(err)}
+        format!("{}://{s}",if local{"http"}else{"https"})
+    } else {
+        if host.split_once(':').is_some_and(|(a,_)|!a.contains(char::is_whitespace)){return Err(err)}
+        if !template(search){return Err("Выберите поисковик в меню или введите адрес сайта")}
+        let q:String=url::form_urlencoded::byte_serialize(s.as_bytes()).collect();
+        search.replace("{q}",&q)
+    };
+    Url::parse(&url).ok().filter(allowed).map(|u|u.to_string()).ok_or(err)
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    #[test]fn addresses(){
+        for (s,url) in [(" example.org ","https://example.org/"),("пример.рф","https://xn--e1afmkfd.xn--p1ai/"),("http://a.test/p?q=1#x","http://a.test/p?q=1#x"),("localhost:9000","http://localhost:9000/")]{
+            assert_eq!(resolve(s,"").unwrap(),url)
+        }
+        let t="https://a.test/?q={q}";
+        for s in ["","file:///c:/","C:\\tmp","javascript:alert(1)","custom:foo.bar","data:text/plain,x","http://tauri.localhost/","/tmp/x","mailto:user@test.org"]{assert!(resolve(s,t).is_err(),"{s}")}
+        assert!(resolve("два слова","").is_err());
+        assert_eq!(resolve("я &+#",t).unwrap(),"https://a.test/?q=%D1%8F+%26%2B%23");
+        for s in ["https://{q}/","javascript:?q={q}","http://a.test/?q={q}","https://a.test/?q={q}{q}"]{assert!(!template(s))}
+    }
+    #[test]fn recovery(){
+        let d=std::env::temp_dir().join(format!("gobro-test-{}",std::process::id()));
+        fs::create_dir(&d).unwrap();
+        let mut s=load(&d).unwrap();
+        assert_eq!(s.search,BRAVE);
+        s.search="https://a.test/?q={q}".into();
+        save(&d,&s).unwrap();
+        fs::write(d.join("settings.tmp"),"{").unwrap();
+        assert_eq!(load(&d).unwrap(),s);
+        let p=d.join("settings.json");
+        let file=std::os::windows::fs::OpenOptionsExt::share_mode(fs::File::options().read(true),1).open(&p).unwrap();
+        assert!(save(&d,&Settings::default()).is_err());
+        drop(file);
+        assert_eq!(load(&d).unwrap(),s);
+        save(&d,&Settings::default()).unwrap();
+        for bad in ["{",r#"{"search":"bad","hidden":[],"links":[]}"#]{
+            fs::write(&p,bad).unwrap();
+            assert!(save(&d,&s).is_err());
+            assert_eq!(fs::read_to_string(&p).unwrap(),bad)
+        }
+        fs::remove_dir_all(d).unwrap()
+    }
+}
+

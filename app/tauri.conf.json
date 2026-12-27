@@ -1,0 +1,9 @@
+{
+  "productName": "gobro",
+  "identifier": "local.gobro.browser",
+  "build": {"frontendDist":"ui"},
+  "app": {"security": {
+    "csp":"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob: https: http:; font-src 'self'; media-src blob:; connect-src http://ipc.localhost; frame-src 'none'; base-uri 'none'; form-action 'none'",
+    "capabilities":[{"identifier":"panel","webviews":["panel*"],"permissions":["panel-only"]}]
+  }}
+}

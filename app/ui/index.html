@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="panel.js"></script>
+</head><body>
+<header>
+<canvas id="headerTint" aria-hidden="true"></canvas>
+<div class="row top"><strong id="incognito" hidden>Приватно</strong><div id="tabs" role="tablist" aria-label="Вкладки"></div><button id="plus" title="Новая вкладка (Ctrl+T)">＋</button><button id="tabSearch" title="Поиск по вкладкам (Ctrl+Shift+A)" aria-keyshortcuts="Control+Shift+A"></button>
+<div id="windowButtons"><button id="minimize" title="Свернуть"></button><button id="maximize" title="Развернуть"></button><button id="closeWindow" title="Закрыть окно" aria-keyshortcuts="Alt+F4"></button></div></div>
+<form id="finder" class="row nav" hidden><input id="term" aria-label="Найти на странице" maxlength="1024" autocomplete="off"><output id="matches" aria-live="polite"></output><button type="button" id="prior" aria-label="Предыдущее совпадение">↑</button><button aria-label="Следующее совпадение">↓</button><button id="endFind" type="button" aria-label="Закрыть поиск">×</button></form>
+<div class="row nav" id="navigation">
+<button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button>
+<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" list="suggestions" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><datalist id="suggestions"></datalist></form>
+<button id="menu" aria-haspopup="dialog" aria-expanded="false" title="Меню (F10)" aria-keyshortcuts="F10">☰</button>
+</div></header>
+<main id="home">
+<canvas id="portrait" aria-hidden="true"></canvas>
+<div id="clock"><div id="crest" aria-hidden="true"><i></i></div><time><svg aria-hidden="true" viewBox="0 0 25 7" shape-rendering="crispEdges"><path id="digits" fill="currentColor"/></svg></time><span id="date"></span></div>
+<div id="wordmark">gobro</div>
+<form id="field" class="row">
+<label id="chooser"><svg viewBox="0 0 12 12" aria-hidden="true"><path fill-rule="evenodd" d="M2 0h5v1h1v1h1v5H8v1h1v1h1v1h1v1h1v1H9v-1H8v-1H7V9H2V8H1V7H0V2h1V1h1ZM3 2v1H2v3h1v1h3V6h1V3H6V2Z"/></svg>
+<select id="quickEngine" aria-label="Поисковик на новой вкладке"><option value="">Как в адресной строке</option><option>Brave</option><option>Google</option><option>YouTube</option></select></label>
+<input id="query" aria-label="Поиск на новой вкладке" placeholder="Поиск" autocomplete="off">
+<button id="go" title="Перейти"><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M5 1h2v1h1v1h1v1h1v1h2v2h-2v1H9v1H8v1H7v1H5V9h1V8h1V7H0V5h7V4H6V3H5Z"/></svg></button></form>
+<div id="linkActions" popover role="group" aria-label="Действия со ссылкой">
+<button id="renameLink">Переименовать</button><button id="delete">Удалить</button>
+</div>
+<div id="shortcuts" role="group" aria-label="Быстрые ссылки"><div id="links"></div></div>
+<button id="homeBooks" title="Закладки"></button>
+<button id="custom" title="Вид новой вкладки"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M6 0h4v2h2V1h2v1h1v2h-1v2h2v4h-2v2h1v2h-1v1h-2v-1h-2v2H6v-2H4v1H2v-1H1v-2h1v-2H0V6h2V4H1V2h1V1h2v1h2ZM7 5v1H6v1H5v2h1v1h1v1h2v-1h1V9h1V7h-1V6H9V5Z"/></svg></button>
+</main>
+<section id="error" hidden><h1>Не удалось открыть страницу</h1><p id="reason"></p><button id="retry">Повторить</button></section>
+<img id="menuPreview" alt="">
+<dialog id="sheet" aria-labelledby="heading">
+<div class="row"><h2 id="heading"></h2><button id="dismiss" title="Закрыть">×</button></div>
+<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
+<div id="tabTools">
+<button id="pin"></button><button id="mute" aria-keyshortcuts="Control+M"></button>
+<form id="groupForm"><label>Группа вкладок<input id="groupName" maxlength="32" list="groups" placeholder="Название группы" autocomplete="off"></label>
+<datalist id="groups"></datalist><button>Применить</button></form>
+<button id="ungroup">Убрать из группы</button><button id="dissolve">Расформировать группу</button>
+</div>
+<form id="tabPicker"><input type="search" id="tabQuery" aria-label="Название, адрес или группа" placeholder="Название, адрес или группа" autocomplete="off"><div id="tabResults"></div></form>
+<form id="rules"><label><input id="enabled" type="checkbox">Блокировать запросы к доменам</label>
+<label>По одному домену в строке, включая поддомены<textarea id="hosts" rows="5" spellcheck="false" placeholder="tracker.example"></textarea></label>
+<label>Исключения для сайтов, по одному в строке<textarea id="exceptions" rows="3" spellcheck="false" placeholder="https://example.org"></textarea></label>
+<p id="blockedCount"></p><p id="ruleHint"></p><button>Сохранить</button></form>
+<form id="appearance">
+<label>Цвет акцента<select id="palette"><option value="">По герою</option><option value="#bf98ff">Аметист</option><option value="#65dfcf">Бирюза</option><option value="#ff929c">Рубин</option><option value="#ffbe72">Янтарь</option></select></label>
+<label><input type="checkbox" id="homeGlow">Свечение за логотипом и поиском</label>
+<label><input type="checkbox" id="pixelHeader">Пиксельный переход на вкладках и в адресной строке</label>
+<label><input type="checkbox" id="blackRight">Чёрный фон справа</label>
+<label><input type="checkbox" value="background">Показывать портрет</label>
+<div id="heroSettings">
+<label>Портрет слева<select id="hero"></select></label>
+<div class="row" id="heroCard">
+<video id="heroPreview" hidden muted playsinline aria-hidden="true"></video>
+<div><output id="heroState" aria-live="polite"></output><button type="button" id="fetchHero">Скачать в gobro</button></div>
+</div>
+</div>
+<label><input type="checkbox" value="clock">Часы и дата</label><label><input type="checkbox" value="field">Поле поиска</label><label><input type="checkbox" value="links">Быстрые ссылки</label><button id="applyHero">Готово</button>
+</form>
+<form id="provider"><label>Система<select id="preset"><option value="">Не выбрана</option><option value="https://www.google.com/search?q={q}">Google</option><option value="https://search.brave.com/search?q={q}">Brave Search</option><option value="custom">Свой шаблон</option></select></label>
+<input id="pattern" aria-label="Шаблон поиска" placeholder="https://example.org/?q={q}">
+<p id="destination"></p><button>Подтвердить выбор</button></form>
+<form id="shortcut"><label>Название<input id="name" maxlength="60" required></label><label>Адрес<input id="link" placeholder="https://example.org" required></label><div class="row"><button>Сохранить</button></div></form>
+<div id="details"><p id="origin"></p><p id="protocol"></p><p id="grants"></p><button id="revoke">Отозвать и обновить вкладки сайта</button><button id="clearSite">Удалить данные сайта…</button></div>
+<div id="diagnostics"><p id="buildInfo"></p><p id="runtimeInfo"></p><p id="dbInfo"></p></div>
+<form id="resetForm"><label>Категория<select id="category" required>
+<option value="">Выберите данные</option>
+<option value="history">Вся история посещений</option>
+<option value="hosts">Список блокировки</option>
+<option value="exceptions">Исключения фильтрации</option>
+<option value="appearance">Видимость блоков новой вкладки</option>
+</select></label>
+<p>Во всех окнах этого профиля. Кеш, данные сайтов, закладки и открытые вкладки сохранятся.</p>
+<p id="scope" aria-live="polite"></p>
+<button type="button" id="cancelReset">Отмена</button><button id="applyReset" disabled>Подтвердить</button></form>
+<div id="clearConfirm"><p id="clearOrigin"></p><p>Удалить cookies, localStorage, IndexedDB, кеши приложений и сервис-воркеры? Возможен выход из аккаунта. Cookies могут быть общими для нескольких адресов. HTTP-кеш и история сохранятся. Открытые страницы могут записать данные снова.</p><button id="keepData">Отмена</button><button id="erase">Удалить</button></div>
+<div id="permission"><p id="request"></p><div class="row"><button id="deny">Запретить</button><button id="allow">Разрешить один раз</button></div></div>
+<form id="saveFile">
+<p id="source"></p>
+<label>Папка<input id="directory" required></label>
+<button type="button" id="browse">Выбрать папку…</button>
+<label>Имя файла<input id="filename" required maxlength="170"></label>
+<p>Сохраняйте только файлы из надёжных источников. Программы и сценарии запрещены.</p>
+<button>Сохранить</button><button type="button" id="cancelSave">Отмена</button>
+</form>
+<section id="downloads"><div id="jobs"></div></section>
+<form id="launchForm">
+<label>Открывать<select id="mode"><option value="new">Новую вкладку</option><option value="last">Предыдущую сессию</option><option value="pages">Заданные страницы</option></select></label>
+<div id="pageList"><label>По одному адресу в строке<textarea id="pages" rows="5"></textarea></label><button type="button" id="current">Взять открытые страницы</button></div>
+<p>Сохраняются адреса без параметров и фрагментов. Не используйте ссылки с секретами в пути.</p>
+<button>Сохранить</button>
+</form>
+<section id="recovery"><p id="recoveryText"></p><button id="skip">Начать заново</button><button id="recover">Восстановить</button></section>
+<section id="library">
+<input id="filter" type="search" aria-label="Поиск по списку" placeholder="Найти по названию или адресу">
+<div class="row"><button id="addItem">Добавить</button><button id="addFolder">Новая папка</button></div>
+<div id="entries"></div>
+</section>
+<form id="item">
+<label>Название<input id="itemName" maxlength="256" required></label>
+<label id="urlLabel">Адрес<input id="itemUrl" type="url" required></label>
+<label id="parentLabel">Папка<select id="parent"></select></label>
+<button>Сохранить</button><button type="button" id="cancelItem">Отмена</button>
+</form>
+<section id="confirmDelete"><p id="deleteText"></p><button id="confirmYes">Удалить</button><button id="confirmNo">Отмена</button></section>
+<p id="problem" role="alert"></p>
+</dialog><output id="message" hidden></output>
+</body></html>
+

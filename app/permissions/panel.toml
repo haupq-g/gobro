@@ -1,0 +1,3 @@
+[[permission]]
+identifier = "panel-only"
+commands.allow = ["control","portrait","menu_preview"]

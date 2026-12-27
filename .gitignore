@@ -1,0 +1,17 @@
+/probe/
+/probe08/
+/lab/*
+!/lab/metrics.ps1
+/tasks/
+/*.zip
+/*.exe
+/*.png
+/Gobro-*.html
+/BRAVE-REGISTRY.md
+/PROJECT.md
+/TASKS.md
+/RELEASE-015.md
+/app/README.md
+/app/ui/emotes.png
+/app/ui/icon_dota_logo_psd.png
+/app/ui/range.svg
