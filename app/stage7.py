@@ -112,12 +112,13 @@ def home():
     assert all(len(set(values))==len(colors) for values in zip(*colors))
     js("applyPalette('');true")
     assert js("quick.value==='Brave'&&settings.search==='https://search.brave.com/search?q={q}'")
-    run("window.results=await Promise.all(['Brave','Google','YouTube'].map(engine=>call('quickSearch',0,{engine,input:'a & b'})))")
-    assert js("results")==['https://search.brave.com/search?q=a+%26+b','https://www.google.com/search?q=a+%26+b','https://www.youtube.com/results?search_query=a+%26+b']
+    run("window.results=await Promise.all(['Brave','Google','Яндекс','DuckDuckGo','Startpage'].map(engine=>call('quickSearch',0,{engine,input:'a & b'})))")
+    assert js("results")==['https://search.brave.com/search?q=a+%26+b','https://www.google.com/search?q=a+%26+b',
+        'https://yandex.ru/search/?text=a+%26+b','https://duckduckgo.com/?q=a+%26+b','https://www.startpage.com/sp/search?query=a+%26+b']
     assert js("siteInfo('https://app.tuta.com').key===siteInfo('https://tuta.com').key")
     assert js("siteButton('https://www.youtube.com','www.youtube.com').title==='YouTube'")
     before=js("getComputedStyle($('shortcuts')).backgroundColor")
-    js("quick.value='YouTube';quick.onchange();$('custom').click();true")
+    js("quick.value='Google';quick.onchange();$('custom').click();true")
     wait("sheet.open")
     assert js("getComputedStyle(sheet).backgroundColor")==menuColor
     assert js("getComputedStyle(sheet).animationName===(motion.matches?'none':'settings-in')")
@@ -128,7 +129,7 @@ def home():
     assert js("getComputedStyle($('shortcuts')).backgroundColor")!=before
     close('C')
     boot('C')
-    assert js("quick.value==='YouTube'&&settings.search.includes('search.brave.com')&&document.documentElement.style.getPropertyValue('--accent')==='#bf98ff'")
+    assert js("quick.value==='Google'&&settings.search.includes('search.brave.com')&&document.documentElement.style.getPropertyValue('--accent')==='#bf98ff'")
     js("active.node.querySelector('.closeTab').click();true")
     assert s.c.p.wait(timeout=6)==0
     del s.windows['C']

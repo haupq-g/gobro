@@ -498,6 +498,7 @@ async function key(k){
   if(k==='private')return call('newPrivate')
   if(privateMode&&['history','bookmark'].includes(k))return say('В приватном окне библиотека отключена')
   if(k==='escape'){
+    if(engineMenu.matches(':popover-open'))return engineMenu.hidePopover()
     if(sheet.open)return dismiss()
     if(video||full)return fullscreen(false,false)
     active.draft=undefined
@@ -680,13 +681,47 @@ $('query').oninput=()=>{
 }
 function submit(id,fn){$(id).onsubmit=e=>{e.preventDefault();run(fn)}}
 submit('bar',()=>navigate(address.value))
-const quick=$('quickEngine')
+const quick=$('chooser'),engineMenu=$('engineMenu'),optionsList=$('engineOptions')
+const engines=['Brave','Яндекс','Google','DuckDuckGo','Startpage']
 function showEngine(){
   const engine=quick.value
-  quick.parentElement.title=engine||quick.selectedOptions[0].text
-  $('query').placeholder=engine?'Поиск в '+engine+' или адрес сайта':'Поиск или адрес сайта'
+  quick.title='Поисковик · '+engine
+  quick.setAttribute('aria-label',quick.title)
+  icon(quick,engine)
+  const current=$('currentEngine')
+  current.textContent=engine
+  icon(current,engine,true)
+  $('query').placeholder='Поиск в '+engine+($('query').clientWidth<290?'':' или адрес сайта')
 }
+function placeEngines(){
+  const r=$('field').getBoundingClientRect()
+  const below=innerHeight-r.bottom-12,above=r.top-12
+  engineMenu.style.maxHeight=Math.max(below,above)+'px'
+  engineMenu.style.left=r.left+'px'
+  engineMenu.style.top=(engineMenu.offsetHeight<=below?r.bottom+6:r.top-engineMenu.offsetHeight-6)+'px'
+}
+engineMenu.onbeforetoggle=e=>{
+  if(e.newState!=='open')return
+  optionsList.hidden=true
+  $('changeEngine').hidden=false
+  engineMenu.scrollTop=0
+  requestAnimationFrame(placeEngines)
+}
+$('changeEngine').onclick=()=>{
+  $('changeEngine').hidden=true
+  optionsList.hidden=false
+  optionsList.replaceChildren(...engines.filter(name=>name!==quick.value).map(name=>
+    button(name,'',()=>{quick.value=name;quick.onchange()},name)
+  ))
+  optionsList.firstElementChild.focus({preventScroll:true})
+  placeEngines()
+}
+new ResizeObserver(()=>{
+  showEngine()
+  if(engineMenu.matches(':popover-open'))placeEngines()
+}).observe($('query'))
 quick.onchange=()=>{
+  engineMenu.hidePopover()
   showEngine()
   if(!privateMode)localStorage.setItem('quickEngine',quick.value)
   $('query').focus()
@@ -836,6 +871,9 @@ icons.Tuta='M2 4H22V8H14V20H10V8H2ZM2 10H8V16L2 12ZM16 10H22V12L16 16Z'
 icons.Google='M6 2H18V4H20V6H18V8H16V6H8V8H6V16H8V18H16V16H18V14H12V10H22V18H20V20H18V22H6V20H4V18H2V6H4V4H6Z'
 icons.Monkeytype='M1 5H23V19H1ZM3 7V17H21V7ZM5 9H7V11H5ZM9 9H11V11H9ZM13 9H15V11H13ZM17 9H19V11H17ZM7 13H17V15H7Z'
 icons.Brave='M4 2H20V4H22V6H23V10H22V14H21V17H19V19H16V21H14V23H10V21H8V19H5V17H3V14H2V10H1V6H2V4H4ZM5 7H9V8H11V14H13V8H15V7H19V9H17V11H15V14H16V17H14V19H10V17H8V14H9V11H7V9H5Z'
+icons['Яндекс']='M8 2H19V22H15V6H9V8H8V12H12V15H10V18H8V22H3V19H5V16H7V14H5V12H4V6H6V4H8Z'
+icons.DuckDuckGo='M6 2H15V4H17V9H23V12H16V15H13V18H17V22H5V18H8V14H5V11H3V6H6ZM11 6V9H14V6Z'
+icons.Startpage='M5 2H19V4H21V8H17V6H7V10H19V12H21V20H19V22H5V20H3V16H7V18H17V14H5V12H3V4H5Z'
 icons.site='M6 2H18V4H20V6H22V18H20V20H18V22H6V20H4V18H2V6H4V4H6ZM6 6V10H9V6ZM11 4V10H13V4ZM15 6V10H18V6ZM4 12V14H9V12ZM11 12V20H13V12ZM15 12V14H20V12ZM6 16V18H9V16ZM15 16V18H18V16Z'
 let favicons={}
 try{
@@ -1054,7 +1092,7 @@ const motion=matchMedia('(prefers-reduced-motion: reduce)'), contrast=matchMedia
 const clip=document.createElement('video')
 let hasVideoFrame=false
 clip.loop=clip.muted=clip.playsInline=true
-let currentHero, frame
+let currentHero, frame, shadeTimer, animateShade=false
 const neutralTone='rgb(17,18,22)'
 let backdrop=neutralTone, palette=[]
 function tintPortrait(source){
@@ -1095,7 +1133,11 @@ function applyBackground(){
   syncPortrait()
 }
 const strip=$('tabPortrait'),tint=strip.getContext('2d')
-const sparks=[]
+const mask=shade.getContext('2d',{willReadFrequently:true})
+const mosaic=document.createElement('canvas').getContext('2d',{alpha:false})
+const sparks=[],columns=[]
+const subdivisions=4
+let shadow,grain
 function resizePortrait(){
   sparks.length=0
   portraitTone=getComputedStyle($('home')).getPropertyValue('--dark-right')||backdrop
@@ -1103,28 +1145,95 @@ function resizePortrait(){
   if(!width)return
   const height=canvas.clientHeight||Math.max(1,innerHeight-88)
   const block=Math.max(4,Math.round(height/80))
-  const w=canvas.width=shade.width=Math.round(width/block)
-  const h=canvas.height=shade.height=Math.round(height/block)
+  const w=shade.width=mosaic.canvas.width=Math.max(3,Math.round(width/block))
+  const h=shade.height=mosaic.canvas.height=Math.round(height/block)
+  canvas.width=w*subdivisions
+  canvas.height=h*subdivisions
+  columns.length=0
+  // Keep the face on its original grid, then grow the squares a fraction at a time.
+  for(let x=Math.floor(w*.5);x<w-1;){
+    const t=Math.max(0,(x/w-.5)/.5)
+    const size=1+1.35*t*t
+    const end=Math.min(w-1,x+size)
+    const left=Math.round(x*subdivisions)
+    columns.push({x,width:end-x,rows:Math.round(h/size),left,span:Math.round(end*subdivisions)-left})
+    x=end
+  }
   strip.width=w
   strip.height=Math.max(1,Math.round(strip.clientHeight/block))
-  const mask=shade.getContext('2d')
-  // Use a stable grid so the particles don't sparkle on each new frame.
+  mask.fillStyle=portraitTone
+  mask.fillRect(0,0,w,h)
+  shadow=mask.getImageData(0,0,w,h)
+  grain=new Float32Array(w*h)
+  // Keep the grain anchored while the shadow passes through it.
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
     const seed=Math.sin(x*12.9898+y*78.233)*43758.5453
     const noise=seed-Math.floor(seed)
-    const t=Math.min(1,Math.max(0,(x/w-.34)/.61))
-    const level=t*t*(3-2*t)
-    mask.fillStyle=portraitTone
-    mask.globalAlpha=level+(noise-.5)*level*(1-level)*1.45
-    mask.fillRect(x,y,1,1)
-    if(palette.length&&noise<.42*level*(1-level)){
-      if(noise<.012&&level>.18&&level<.93)sparks.push([x,y,seed])
-      mask.fillStyle=palette[Math.floor(Math.abs(seed))%palette.length]
-      mask.globalAlpha=1.35*level*(1-level)
-      mask.fillRect(x,y,1,1)
+    grain[y*w+x]=noise-.5
+    if(palette.length&&x/w>.61&&x/w<.78&&noise<.06){
+      const key=Math.floor(Math.abs(seed))
+      sparks.push({x,y,phase:noise/.06,duration:6+key%4,color:palette[key%palette.length]})
     }
   }
   drawPortrait()
+}
+function drawShade(){
+  const {width:w,height:h,data}=shadow
+  const time=animateShade?performance.now()/1000:0
+  for(let y=0;y<h;y++){
+    const swell=Math.sin(y*.13+time*1.1)
+    const wave=.34*swell+.17*Math.sin(y*.31-time*.7)
+    for(let x=0;x<w;x++){
+      const i=y*w+x
+      const u=x/(w-1)
+      const bend=.018*swell*u*u
+      const t=Math.min(1,Math.max(0,(u-.45)/(.515-bend)))
+      const level=t*t*(3-2*t)
+      const noise=grain[i]
+      const drift=wave+.32*Math.sin(noise*13+time*1.5+y*.16)
+      data[i*4+3]=255*(level+(noise*1.2+drift)*level*(1-level))
+      if(u>.65){
+        // A faint reflection follows the same bend even on very dark portraits.
+        const rim=Math.max(0,1-Math.abs(u-.82+.04*swell)/.13)
+        const light=rim*rim*(2-swell)
+        for(let c=0;c<3;c++)data[i*4+c]=data[c]+light
+      }
+    }
+  }
+  mask.putImageData(shadow,0,0)
+  // Mirror the moving shadow across the seam with the tab strip.
+  tint.save()
+  tint.translate(0,strip.height)
+  tint.scale(1,-1)
+  tint.drawImage(shade,0,0)
+  tint.restore()
+  pixels.drawImage(shade,0,0)
+  for(const {x,y,phase,duration,color} of sparks){
+    const p=(time/duration+phase)%1
+    pixels.fillStyle=color
+    pixels.globalAlpha=.24*Math.sin(Math.PI*p)**2
+    const size=.45+.8*p
+    const drift=Math.min(w*.22,w-x-2)*p*(1.25-.25*p)
+    pixels.fillRect(x+drift,y-p*(4+phase*6),size,size)
+  }
+  pixels.globalAlpha=1
+}
+function drawMosaic(){
+  // Sample the small frame before expanding it with crisp, shared column edges.
+  const h=shade.height
+  const face=columns[0].x
+  mosaic.drawImage(canvas,0,0,face,h,0,0,face,h)
+  columns.forEach(({x,width,rows},i)=>{
+    mosaic.drawImage(canvas,x,0,width,h,face+i,0,1,rows)
+  })
+  pixels.imageSmoothingEnabled=false
+  pixels.drawImage(mosaic.canvas,0,0,face,h,0,0,face*subdivisions,canvas.height)
+  columns.forEach(({left,span,rows},i)=>{
+    pixels.drawImage(mosaic.canvas,face+i,0,1,rows,left,0,span,canvas.height)
+  })
+  pixels.fillStyle=portraitTone
+  pixels.fillRect(canvas.width-subdivisions,0,subdivisions,canvas.height)
+  pixels.imageSmoothingEnabled=true
 }
 function drawPortrait(){
   // During a loop seek keep the last rendered frame instead of flashing the poster.
@@ -1133,24 +1242,17 @@ function drawPortrait(){
   const sw=source.videoWidth||source.naturalWidth,sh=source.videoHeight||source.naturalHeight
   if(!sw||!sh)return
   // Both canvases sample adjacent rows of one scaled frame.
-  const w=canvas.width,h=canvas.height+strip.height,scale=Math.max(w/sw,h*1.08/sh)
+  const w=shade.width,h=shade.height+strip.height,scale=Math.max(w/sw,h*1.08/sh)
   pixels.fillStyle=portraitTone
   pixels.fillRect(0,0,w,h)
   const x=(w-sw*scale)*(source===still ? .68 : .58),y=(h-sh*scale)*.25-h*.06
   tint.fillStyle=portraitTone
   tint.fillRect(0,0,w,strip.height)
   tint.drawImage(source,x,y,sw*scale,sh*scale)
-  if(!$('home').hidden){
+  if(!$('home').hidden&&shadow){
     pixels.drawImage(source,x,y-strip.height,sw*scale,sh*scale)
-    pixels.drawImage(shade,0,0)
-    if(!motion.matches&&source===clip){
-      pixels.fillStyle=palette[0]
-      for(const [x,y,phase] of sparks){
-        pixels.globalAlpha=.09*(1+Math.sin(clip.currentTime*1.6+phase))
-        pixels.fillRect(x,y,1,1)
-      }
-      pixels.globalAlpha=1
-    }
+    drawShade()
+    drawMosaic()
   }
 }
 function nextFrame(){
@@ -1159,13 +1261,16 @@ function nextFrame(){
   if(!clip.paused)frame=clip.requestVideoFrameCallback(nextFrame)
 }
 function syncPortrait(){
+  clearInterval(shadeTimer)
   const visible=!$('home').hidden&&$('home').classList.contains('land')&&(!sheet.open||!$('actions').hidden||!$('appearance').hidden)&&!document.hidden&&!contrast.matches
-  if(!visible||motion.matches){
+  animateShade=visible&&!motion.matches
+  if(!animateShade){
     clip.pause()
     if(frame)clip.cancelVideoFrameCallback(frame)
     return
   }
   if(clip.src&&clip.paused&&!clip.error)clip.play().catch(()=>drawPortrait())
+  if(!hasVideoFrame||clip.error)shadeTimer=setInterval(drawPortrait,1000/30)
 }
 clip.onplaying=()=>{
   clip.cancelVideoFrameCallback(frame)
@@ -1176,7 +1281,7 @@ clip.onloadeddata=()=>{
   tintPortrait(clip)
   syncPortrait()
 }
-clip.onerror=()=>{hasVideoFrame=false;if(still.naturalWidth)tintPortrait(still);say('Видео недоступно. Показан статичный портрет.')}
+clip.onerror=()=>{hasVideoFrame=false;if(still.naturalWidth)tintPortrait(still);syncPortrait();say('Видео недоступно. Показан статичный портрет.')}
 still.onload=()=>{if(!hasVideoFrame)tintPortrait(still)}
 still.src='juggernaut.png'
 const portraitSize=new ResizeObserver(resizePortrait)
@@ -1201,6 +1306,7 @@ async function loadPortrait(){
   if(clip.src)URL.revokeObjectURL(clip.src)
   clip.removeAttribute('src')
   clip.load()
+  syncPortrait()
   drawPortrait()
   if(!hero){if(still.naturalWidth)tintPortrait(still);return}
   try{
@@ -1213,9 +1319,8 @@ async function loadPortrait(){
 }
 function paint(){
   if(!privateMode){
-    const defaultEngine=settings.search==='https://search.brave.com/search?q={q}'?'Brave':''
-    quick.value=localStorage.getItem('quickEngine')??defaultEngine
-    if(quick.selectedIndex<0)quick.value=defaultEngine
+    const saved=localStorage.getItem('quickEngine')
+    quick.value=engines.includes(saved)?saved:'Brave'
   }
   showEngine()
   $('home').className=settings.hidden.includes('background')?'':'land'

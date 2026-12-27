@@ -594,7 +594,7 @@ def inventory():
         drawPortrait()
       }finally{CanvasRenderingContext2D.prototype.drawImage=draw}
       const [body,top]=rows;
-      return body[0]===1&&top[0]===1&&body[1]===top[1]&&body[2]+strip.height===top[2]&&body[3]===top[3]&&body[4]===top[4]&&top[4]>=canvas.height+strip.height
+      return body[0]===1&&top[0]===1&&body[1]===top[1]&&body[2]+strip.height===top[2]&&body[3]===top[3]&&body[4]===top[4]&&top[4]>=shade.height+strip.height
     })()'''.replace('\n',' '))
     print('PASS toggle, persistence, animated header and continuous unmirrored crop')
     assert js("getComputedStyle($('home')).backgroundImage==='none'&&getComputedStyle($('home')).backgroundColor==='rgb(0, 0, 0)'")
@@ -651,7 +651,7 @@ def pixels():
     time.sleep(1)
     print('player',js("[currentHero,clip.readyState,clip.error?.message,clip.currentTime,canvas.width,canvas.height,getComputedStyle(address).fontFamily,document.fonts.check('500 14px Manrope','Браузер')]"))
     wait("clip.readyState>=2&&!clip.paused&&clip.currentTime>0")
-    assert js("clip.loop&&clip.muted&&clip.playbackRate===1&&canvas.width<canvas.clientWidth/2&&getComputedStyle(canvas).imageRendering==='pixelated'")
+    assert js("clip.loop&&clip.muted&&clip.playbackRate===1&&shade.width<canvas.clientWidth/2&&getComputedStyle(canvas).imageRendering==='pixelated'")
     assert js("document.fonts.check('500 14px Manrope','Браузер')&&getComputedStyle(address).fontFamily.startsWith('Manrope')")
     assert js("new Set(shade.getContext('2d').getImageData(0,0,shade.width,shade.height).data.filter((_,i)=>i%4===3)).size>=6")
     tone=js("backdrop")

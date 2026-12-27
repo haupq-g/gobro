@@ -1,4 +1,4 @@
-// Run from ~/.local/unslop-tools: node <absolute path to app/theme_test.cjs>.
+// Run from ~/.local/unslop-tools: node <absolute path to app/home_test.cjs>.
 const assert=require('node:assert/strict')
 const fs=require('node:fs/promises')
 const path=require('node:path')
@@ -24,6 +24,7 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
         switch(args.action){
           case 'media':window.mediaCommand=[args.id,args.value];return
           case 'resolve':return 'https://'+args.value+'/'
+          case 'quickSearch':window.lastSearch=args.value;return args.value.input==='soundcloud.com'?'https://soundcloud.com/':'https://example.com/'
           case 'load':return {hidden:[],links:[['YouTube','https://youtube.com/'],['SoundCloud','https://soundcloud.com/']],search:'',rules:{enabled:false,hosts:[],exceptions:[]}}
           case 'startup':return {options:{mode:'new'}}
           case 'nextTab':return ++next
@@ -41,6 +42,48 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     const query=page.locator('#query')
     assert(await nav.isHidden())
     assert.equal(await page.locator('#shortcuts .link').count(),3)
+    await page.waitForFunction(()=>palette.length>0)
+    const snapshot=()=>page.evaluate(()=>shade.toDataURL())
+    const rim=await page.evaluate(()=>mask.getImageData(Math.floor(shade.width*.88),0,1,shade.height).data.join())
+    await page.emulateMedia({reducedMotion:'no-preference'})
+    await page.waitForFunction(before=>mask.getImageData(Math.floor(shade.width*.88),0,1,shade.height).data.join()!==before,rim)
+    assert(await page.evaluate(()=>{
+      const {width:w,height:h}=shade
+      const alpha=x=>mask.getImageData(x,0,1,h).data.filter((_,i)=>i%4===3)
+      return alpha(Math.floor(w*.44)).every(a=>a===0)&&alpha(w-1).every(a=>a===255)
+    }))
+    assert(await page.evaluate(()=>{
+      const sizes=columns.slice(0,-1).map(c=>c.width)
+      return sizes[0]===1&&sizes.at(-1)>1.5&&sizes.every((s,i)=>!i||s>=sizes[i-1]&&s-sizes[i-1]<.25)
+    }),'Portrait pixels grow gradually towards the shadow')
+    await page.emulateMedia({reducedMotion:'reduce'})
+    await page.waitForFunction(()=>!animateShade)
+    const pausedShade=await snapshot()
+    await page.waitForTimeout(150)
+    assert(await snapshot()===pausedShade,'Shading must stop with reduced motion')
+    const search=await context.newPage()
+    await search.goto('https://gobro.test/')
+    const choose=async name=>{
+      await search.click('#chooser')
+      await search.click('#changeEngine')
+      await search.locator('#engineOptions').getByText(name,{exact:true}).click()
+    }
+    await search.evaluate(()=>localStorage.setItem('quickEngine','YouTube'))
+    await search.reload()
+    await search.waitForFunction(()=>quick.value==='Brave')
+    await choose('DuckDuckGo')
+    await search.reload()
+    await search.click('#chooser')
+    assert.equal(await search.textContent('#currentEngine'),'DuckDuckGo')
+    await search.click('#changeEngine')
+    assert.deepEqual(await search.evaluate(()=>Array.from(optionsList.children,b=>b.textContent)),
+      ['Brave','Яндекс','Google','Startpage'])
+    await search.locator('#engineOptions').getByText('Яндекс',{exact:true}).click()
+    await search.fill('#query','a & b')
+    await search.click('#goSearch')
+    assert.deepEqual(await search.evaluate(()=>window.lastSearch),{engine:'Яндекс',input:'a & b'})
+    await search.evaluate(()=>localStorage.removeItem('quickEngine'))
+    await search.close()
     await page.locator('#crest').click()
     assert.equal(await page.locator('#crest').getAttribute('aria-pressed'),'true')
     await page.evaluate(()=>window.receive(0,{key:'address'}))
@@ -65,6 +108,8 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     const initial=await width()
     await page.locator('#custom').click()
     await page.locator('#darkRight').check()
+    assert(await page.evaluate(()=>pixels.getImageData(canvas.width-1,0,1,canvas.height).data
+      .every((v,i)=>v===[9,10,12,255][i%4])),'The last column must match the dark background')
     for(const selector of ['#home','.top']){
       assert.equal(await page.locator(selector).evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(9, 10, 12)')
     }
@@ -170,6 +215,6 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
       assert.equal(await fixture.title(),label)
     }
     assert.deepEqual(errors,[])
-    console.log('PASS home, address, tabs, media, compact layout, clock')
+    console.log('PASS home, animated shade, reduced motion, address, tabs, media, compact layout, clock')
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

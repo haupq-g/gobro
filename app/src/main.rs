@@ -188,7 +188,9 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let engine=match value["engine"].as_str(){
                 Some("Brave")=>data::BRAVE,
                 Some("Google")=>"https://www.google.com/search?q={q}",
-                Some("YouTube")=>"https://www.youtube.com/results?search_query={q}",
+                Some("Яндекс")=>"https://yandex.ru/search/?text={q}",
+                Some("DuckDuckGo")=>"https://duckduckgo.com/?q={q}",
+                Some("Startpage")=>"https://www.startpage.com/sp/search?query={q}",
                 _=>return Err("Выберите поисковик".into())
             };
             return Ok(json!(data::resolve(value["input"].as_str().ok_or("Нет запроса")?,engine)?))
