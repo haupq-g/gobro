@@ -68,9 +68,19 @@ impl Rules{
         self.exceptions.iter().all(|s|s.len()<=512 && Url::parse(s).is_ok_and(|u|allowed(&u)&&u.origin().ascii_serialization()==*s))
     }
     pub fn blocks(&self,resource:&Url,top:&str)->bool{
-        if !self.enabled || !matches!(resource.scheme(),"http"|"https") || self.exceptions.iter().any(|s|s==top){return false}
+        if !matches!(resource.scheme(),"http"|"https") || self.exceptions.iter().any(|s|s==top){return false}
         let host=resource.host_str().unwrap_or("").trim_end_matches('.');
-        self.hosts.iter().any(|s|host==s||host.strip_suffix(s).is_some_and(|prefix|prefix.ends_with('.')))
+        if matches!(top,"https://soundcloud.com"|"https://www.soundcloud.com"|"https://m.soundcloud.com"){
+            let path=resource.path();
+            if ((host=="soundcloud.com"||host.ends_with(".soundcloud.com")) &&
+                (path.starts_with("/audio-ad")||path.starts_with("/promoted"))) ||
+                (host.ends_with(".sndcdn.com")&&path.starts_with("/audio/")) ||
+                (host.ends_with(".p-cdn.us")&&path.starts_with("/public/")) ||
+                host=="doubleclick.net"||host.ends_with(".doubleclick.net")||host=="adswizz.com"||host.ends_with(".adswizz.com"){
+                return true
+            }
+        }
+        self.enabled && self.hosts.iter().any(|s|host==s||host.strip_suffix(s).is_some_and(|prefix|prefix.ends_with('.')))
     }
 }
 
@@ -89,6 +99,19 @@ impl Settings {
         self.rules.valid() && (self.search.is_empty()||template(&self.search)) && self.hidden.iter().all(|v|matches!(v.as_str(),"clock"|"field"|"links"|"background"))
         && self.links.iter().all(|(name,s)|!name.trim().is_empty()&&name.len()<=240&&Url::parse(s).is_ok_and(|u|allowed(&u)))
     }
+}
+#[test]
+fn soundcloud_ads(){
+    let mut rules=Rules::default();
+    let top="https://soundcloud.com";
+    let ad=Url::parse("https://api-v2.soundcloud.com/audio-ads?client_id=test").unwrap();
+    assert!(rules.blocks(&ad,top));
+    assert!(!rules.blocks(&ad,"https://other.test"));
+    for url in ["https://api-v2.soundcloud.com/tracks/12","https://cf-media.sndcdn.com/media/track.mp3","https://not-soundcloud.com/audio-ads"]{
+        assert!(!rules.blocks(&Url::parse(url).unwrap(),top));
+    }
+    rules.exceptions.push(top.into());
+    assert!(!rules.blocks(&ad,top));
 }
 #[test]
 fn filtering(){

@@ -132,22 +132,41 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "transfer" if id>0=>{
             let target=app.get_webview(value["destination"].as_str().ok_or("Нет окна")?).filter(trusted).ok_or("Окно закрыто")?;
             let dest=target.window();
-            if value["tab"].is_null(){dest.close()?;return Ok(Value::Null)}
-            let pos=app.cursor_position()?;
-            let scale=dest.scale_factor()?;
-            dest.set_position(PhysicalPosition::new((pos.x-90.*scale) as i32,(pos.y-20.*scale) as i32))?;
+            let joining=value["dropX"].is_number();
+            if dest==w{return Err("Вкладка уже в этом окне".into())}
+            if value["tab"].is_null(){
+                if !joining&&!dest.is_visible()?{dest.close()?}
+                return Ok(Value::Null)
+            }
+            let mut grab=0.;
+            if !joining{
+                let pos=app.cursor_position()?;
+                let scale=dest.scale_factor()?;
+                let fraction=(pos.x-w.inner_position()?.x as f64)/w.inner_size()?.width.max(1) as f64;
+                let width=dest.inner_size()?.width as f64/scale;
+                grab=(width*fraction).clamp(140.,(width-260.).max(140.));
+                dest.set_position(PhysicalPosition::new((pos.x-grab*scale) as i32,(pos.y-20.*scale) as i32))?;
+            }
             let site=view().ok();
             if let Some(v)=&site{
                 v.reparent(&dest)?;
-                if state(&w,|s|s.active)==id{state(&w,|s|s.active=0)}
             }
-            if let Err(e)=deliver(&target,id,&json!({"tab":value["tab"]})){
+            if let Err(e)=deliver(&target,id,&json!({"tab":value["tab"],"dropX":value["dropX"],"grab":grab,"held":value["held"]})){
                 if let Some(v)=site{v.reparent(&w)?;}
-                dest.close()?;
+                if !joining{dest.close()?}
                 return Err(e.into())
             }
+            state(&w,|s|if s.active==id{s.active=0});
             dest.show()?;
             dest.set_focus()?;
+            // Reuse the floating window if the same gesture pulls the tab out again.
+            if joining&&value["held"]==true&&value["only"]==true
+                &&let Some(n)=panel.label().strip_prefix("panel").and_then(|s|s.parse::<u32>().ok())
+                &&SPARE.compare_exchange(0,n,SeqCst,SeqCst).is_ok(){
+                state(&w,|s|s.prepared=true);
+                w.hide()?;
+                return Ok(json!(true))
+            }
         }
         "portraits"=>return Ok(json!(data::portraits())),
         "private"=>return Ok(json!(private)),
@@ -236,7 +255,10 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 if let Some(v)=app.get_webview(&format!("site{old}")).filter(|v|v.window()==w){v.hide()?}
             }
             layout(&w,w.inner_size()?)?;
-            if let Some(v)=target{v.show()?;v.set_focus()?}else{panel.set_focus()?}
+            if let Some(v)=target{
+                v.show()?;
+                if value!=false{v.set_focus()?}
+            }else if value!=false{panel.set_focus()?}
         }
         "overlay"=>{
             if let Some(v)=app.get_webview(&format!("site{}",state(&w,|s|s.active))){v.hide()?}
@@ -249,6 +271,13 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             if let Ok(v)=view(){v.close()?}
         }
         "permission"=>native::answer(id,value["token"].as_u64().ok_or("Запрос истёк")?,value["allow"]==true)?,
+        "media" if id!=0=>{
+            let action=match text()?{
+                "previousTrack"=>"previous","toggleTrack"=>"toggle","nextTrack"=>"next",
+                _=>return Err("Неизвестная команда плеера".into())
+            };
+            view()?.eval(format!("({})('{action}')",include_str!("media.js")))?;
+        }
         "page" if id!=0&&id==state(&w,|s|s.active)=>{
             let h=app.clone();
             let (tx,rx)=std::sync::mpsc::channel();
@@ -257,9 +286,39 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             })?;
             return Ok(rx.recv()??)
         }
-        "followTab"=>{
-            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState,VK_LBUTTON};
-            if unsafe{GetAsyncKeyState(VK_LBUTTON.0 as i32)}<0{w.start_dragging()?}
+        "trackTab" if id>0=>{
+            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState,VK_LBUTTON,VK_ESCAPE};
+            use windows::Win32::UI::WindowsAndMessaging::{GetWindow,GW_HWNDNEXT};
+            if unsafe{GetAsyncKeyState(VK_ESCAPE.0 as i32)}<0{return Ok(Value::Null)}
+            let held=unsafe{GetAsyncKeyState(VK_LBUTTON.0 as i32)}<0;
+            let pos=app.cursor_position()?;
+            let scale=w.scale_factor()?;
+            let origin=w.inner_position()?;
+            let Some(grab)=value.as_f64() else{
+                return Ok(json!({"held":held,"x":(pos.x-origin.x as f64)/scale,"y":(pos.y-origin.y as f64)/scale}))
+            };
+            if held{
+                if w.is_maximized()?{w.unmaximize()?}
+                let next=PhysicalPosition::new((pos.x-grab*scale).round() as i32,(pos.y-20.*scale).round() as i32);
+                if next!=origin{w.set_position(next)?}
+            }
+            let windows=app.windows();
+            let mut handle=w.hwnd()?;
+            while let Ok(next)=unsafe{GetWindow(handle,GW_HWNDNEXT)}{
+                handle=next;
+                let Some(dest)=windows.values().find(|d|d.hwnd().ok()==Some(handle)) else{continue};
+                if !dest.is_visible()?||dest.is_minimized()?||state(dest,|s|s.video){continue}
+                let origin=dest.inner_position()?;
+                let size=dest.inner_size()?;
+                let (x,y)=(pos.x-origin.x as f64,pos.y-origin.y as f64);
+                if x<0.||x>=size.width as f64||y<0.||y>=size.height as f64{continue}
+                let scale=dest.scale_factor()?;
+                if y<40.*scale&&x< size.width as f64-126.*scale{
+                    return Ok(json!({"destination":panel_name(dest),"dropX":x/scale,"held":held}))
+                }
+                break
+            }
+            return Ok(json!({"held":held}))
         }
         "resizeWindow" if !w.is_maximized()?&&!w.is_fullscreen()?=>{
             w.start_resize_dragging(serde_json::from_value(value.clone())?)?;

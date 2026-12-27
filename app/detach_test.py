@@ -42,6 +42,58 @@ if __name__=='__main__':
         c.wait('tabs.length===1&&active.id===2')
         c.wait('tabs.length===1&&active.id===1&&privateMode','panel1')
         assert c.js("document.querySelector('input').value==='kept'&&location.hash==='#kept'",'site1')
+        time.sleep(.45)
+        # Drag the detached window by its only tab, back onto the original strip.
+        pt=c.wt.POINT()
+        c.u.ClientToScreen(c.hwnd,ctypes.byref(pt))
+        scale=c.js('devicePixelRatio')
+        start=c.wt.POINT()
+        c.u.ClientToScreen(c.u.GetForegroundWindow(),ctypes.byref(start))
+        x,y=start.x+round(150*scale),start.y+round(20*scale)
+        c.u.SetCursorPos(x,y)
+        time.sleep(.1)
+        c.u.mouse_event(2,0,0,0,0)
+        try:
+            for i in range(1,21):
+                c.u.SetCursorPos(round(x+(pt.x+340*scale-x)*i/20),round(y+(pt.y+20*scale-y)*i/20))
+                time.sleep(.025)
+            # Repeatedly dock and tear off without releasing the same press.
+            for _ in range(3):
+                c.wait('tabs.length===2&&active.id===1')
+                assert c.u.GetAsyncKeyState(1)&0x8000
+                c.u.SetCursorPos(pt.x+round(340*scale),pt.y+round(150*scale))
+                c.wait('tabs.length===1&&active.id===2')
+                c.wait('active?.id===1','panel1')
+                time.sleep(.12)
+                c.u.SetCursorPos(pt.x+round(340*scale),pt.y+round(20*scale))
+            c.wait('tabs.length===2&&active.id===1')
+        finally:
+            c.u.mouse_event(4,0,0,0,0)
+        c.wait('tabs.length===2&&active.id===1')
+        assert c.js("document.querySelector('input').value==='kept'&&location.hash==='#kept'",'site1')
+        time.sleep(.25)
+        # Repeat from the original window with an empty tab and an unsent query.
+        c.js("run(async()=>{await choose(tabs.find(t=>t.id===2));moveTab(active,0);$('query').value=active.query='draft'});true")
+        c.wait('active.id===2&&tabs[0].id===2')
+        c.u.SetCursorPos(pt.x+round(150*scale),pt.y+round(20*scale))
+        time.sleep(.1)
+        c.u.mouse_event(2,0,0,0,0)
+        try:
+            for y in (28,40,65,125):
+                c.u.SetCursorPos(pt.x+round(150*scale),pt.y+round(y*scale))
+                time.sleep(.04)
+            c.wait("active?.id===2&&$('query').value==='draft'",'panel1')
+            c.u.SetCursorPos(pt.x+round(150*scale),pt.y+round(20*scale))
+            c.wait("active.id===2&&tabs.length===2&&$('query').value==='draft'")
+        finally:
+            c.u.mouse_event(4,0,0,0,0)
+        time.sleep(.25)
+        c.js('run(()=>moveTab(tabs.find(t=>t.id===1),0));true')
+        c.wait('tabs[0].id===1')
+        time.sleep(.3)
+        drag(180,170)
+        c.wait('tabs.length===1&&active.id===2')
+        c.wait('active?.id===1','panel1')
         c.js("run(create);true",'panel1')
         c.wait('active.id===3','panel1')
         assert c.js('active.id===2')

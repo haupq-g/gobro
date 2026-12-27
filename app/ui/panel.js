@@ -78,6 +78,44 @@ function button(label,title,fn,glyph){
   b.onclick=()=>run(fn)
   return b
 }
+let music
+Object.assign(icons,{
+  SoundCloud:'M2 12v4m3-6v8m3-11v11m3-13v13m3-12a6 6 0 0 1 6 6 3 3 0 0 1 0 6h-6Z',
+  previousTrack:'M5 5v14M19 5 8 12l11 7Z',nextTrack:'M19 5v14M5 5l11 7-11 7Z',
+  pause:'M8 5v14M16 5v14',play:'M6 4v16l13-8Z'
+})
+for(const action of ['previousTrack','toggleTrack','nextTrack']){
+  const control=$(action)
+  icon(control,action==='toggleTrack'?'pause':action)
+  control.onclick=()=>run(()=>call('media',music.id,action))
+}
+$('musicSource').onclick=()=>run(()=>choose(music))
+function updatePlayer(){
+  if(!music||!tabs.includes(music)||music.muted||!music.url||music.error)music=null
+  if(!music?.playing)music=tabs.find(t=>t.playing&&!t.muted&&t.url&&!t.error)||music
+  $('player').hidden=!music
+  if(!music){
+    $('musicSource').lastElementChild.textContent=''
+    return
+  }
+  const source=$('musicSource'),site=siteInfo(music.url)
+  const mark=source.firstElementChild
+  if(site.host==='soundcloud.com'||site.host.endsWith('.soundcloud.com')){
+    icon(mark,'SoundCloud')
+    mark.dataset.origin='soundcloud'
+  }else if(mark.dataset.origin!==music.icon.dataset.origin||mark.dataset.source!==music.icon.dataset.source){
+    const copy=music.icon.cloneNode(true)
+    copy.className=''
+    mark.replaceWith(copy)
+  }
+  source.lastElementChild.textContent=music.title||site.name
+  const canSkip=['soundcloud.com','youtube.com'].some(domain=>site.host===domain||site.host.endsWith('.'+domain))
+  $('previousTrack').hidden=$('nextTrack').hidden=!canSkip
+  source.title=site.name+' · '+(music.title||'Открыть вкладку')
+  source.setAttribute('aria-label',source.title)
+  $('toggleTrack').title=music.playing?'Пауза':'Продолжить'
+  icon($('toggleTrack'),music.playing?'pause':'play')
+}
 function draw(t){
   const title=t.title||t.url||'Новая вкладка'
   t.name.textContent=title
@@ -92,11 +130,12 @@ function draw(t){
   const source=origin&&(favicons[origin]||origin+'/favicon.ico')
   t.icon.dataset.origin=origin
   if(t.icon.dataset.source!==source){
-    icon(t.icon,origin?'site':'home')
+    icon(t.icon,origin?(siteInfo(t.url).host==='soundcloud.com'?'SoundCloud':'site'):'home')
     t.icon.dataset.source=source
     if(source)siteImage(t.icon,source)
   }
   t.icon.className=t.busy?'busy':''
+  updatePlayer()
   if(t!==active)return
   $('home').hidden=!!t.url
   syncPortrait()
@@ -113,10 +152,10 @@ function draw(t){
   $('info').setAttribute('aria-label',insecure?'Сведения о сайте, HTTP без шифрования':'Сведения о сайте')
   if(t.draft===undefined)address.value=t.url
 }
-async function display(){
+async function display(focus=true){
   const t=active
   draw(t)
-  await call('show',t.url&&!t.error?t.id:0)
+  await call('show',t.url&&!t.error?t.id:0,focus)
 }
 async function fullscreen(windowMode,elementMode){
   full=windowMode
@@ -143,7 +182,10 @@ async function dismiss(restore=true){
   }
   if(restore)await display()
 }
-async function choose(t){
+function omnibox(){
+  return active.url||$('field').hidden?address:$('query')
+}
+async function choose(t,focus=true){
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
   if(video&&t!==active)await fullscreen(full,false)
@@ -157,11 +199,17 @@ async function choose(t){
   t.node.scrollIntoView({block:'nearest',inline:'nearest'})
   address.value=t.draft??t.url
   $('query').value=t.query||''
-  await display()
-  if(!t.url)address.focus()
+  await display(focus)
+  if(focus&&!t.url)omnibox().focus()
 }
 const closed=[]
 const pinCount=()=>tabs.filter(t=>t.pinned).length
+$('tabs').addEventListener('wheel',event=>{
+  const row=event.currentTarget
+  if(event.ctrlKey||row.scrollWidth<=row.clientWidth||!event.deltaY)return
+  event.preventDefault()
+  row.scrollLeft+=event.deltaY*(event.deltaMode===1?32:1)
+},{passive:false})
 new ResizeObserver(()=>active?.node.scrollIntoView({block:'nearest',inline:'nearest'})).observe($('tabs'))
 function moveTab(t,index){
   const from=tabs.indexOf(t)
@@ -172,46 +220,135 @@ function moveTab(t,index){
   $('tabs').insertBefore(t.node,tabs[index+1]?.node??null)
   active.node.scrollIntoView({inline:'nearest'})
 }
-function dragTab(t,e){
-  if(e.button!==0||!e.isPrimary||e.target.closest('.closeTab'))return
-  const node=t.node
+// WebView2 loses pointer capture when the tab changes windows.
+async function followTab(t,grab){
+  const row=$('tabs')
+  const offset=Math.max(0,Math.min(innerWidth-500,grab-row.offsetLeft-t.node.offsetWidth/2))
+  if(offset)row.style.marginLeft=offset+'px'
+  try{
+    while(tabs.length===1&&active===t&&!sheet.open){
+      const target=await call('trackTab',t.id,grab)
+      if(target?.destination){
+        window.receive(t.id,target)
+        return
+      }
+      if(!target?.held)break
+      await new Promise(requestAnimationFrame)
+    }
+  }finally{
+    row.style.marginLeft=''
+    if(offset&&!motion.matches)row.animate([{marginLeft:offset+'px',offset:0}],tabTiming)
+  }
+}
+function dragTab(t,e,dropX){
+  if(e&&(e.button!==0||!e.isPrimary||e.target.closest('.closeTab')))return
+  const node=t.node,row=$('tabs'),strip=row.getBoundingClientRect()
+  const from=tabs.indexOf(t),start=row.scrollLeft
+  const rect=node.getBoundingClientRect()
+  const originX=e?.clientX??Math.max(rect.left+8,Math.min(dropX,rect.right-8))
+  const originY=e?.clientY??20
+  let index=from,dragging=false,cancelled=false
   const cancel=()=>{
-    node.classList.remove('dragging')
+    cancelled=true
     node.onpointermove=node.onpointerup=node.onlostpointercapture=null
     document.removeEventListener('keydown',escape)
-    if(node.hasPointerCapture(e.pointerId))node.releasePointerCapture(e.pointerId)
+    if(e&&node.hasPointerCapture(e.pointerId))node.releasePointerCapture(e.pointerId)
+    if(!dragging)return
+    node.classList.remove('dragging')
+    for(const tab of tabs)tab.node.style.removeProperty('transform')
+    row.classList.remove('reordering')
   }
   const escape=key=>{if(key.key==='Escape')cancel()}
   document.addEventListener('keydown',escape)
-  node.onlostpointercapture=cancel
-  const strip=$('tabs').getBoundingClientRect()
-  const outside=({clientX:x,clientY:y})=>y<strip.top-12||y>strip.bottom+12||x<0||x>innerWidth
-  const detach=()=>tabs.length===1?call('dragWindow'):call('detach',t.id)
-  node.onpointermove=move=>{
-    if(move.pointerId!==e.pointerId||Math.hypot(move.clientX-e.clientX,move.clientY-e.clientY)<5)return
-    if(outside(move)){
+  const move=(x,y)=>{
+    if(!dragging&&e&&Math.hypot(x-originX,y-originY)<5)return
+    if(tabs.length===1||y<strip.top-12||y>strip.bottom+12||x<0||x>innerWidth){
       cancel()
-      run(detach)
+      if(tabs.length===1)followTab(t,originX).catch(say)
+      else run(()=>call('detach',t.id))
       return
     }
-    node.setPointerCapture(e.pointerId)
-    node.classList.add('dragging')
-  }
-  node.onpointerup=up=>{
-    const dragging=node.classList.contains('dragging')
-    cancel()
-    if(!dragging)return
-    const x=up.clientX
-    if(outside(up)){
-      if(tabs.length>1)run(detach)
-    }else{
-      const target=document.elementFromPoint(x,strip.top+20)?.closest('.tab')
-      const index=tabs.findIndex(tab=>tab.node===target)
-      if(index>=0)run(()=>moveTab(t,index))
+    if(!dragging){
+      dragging=true
+      if(e)node.setPointerCapture(e.pointerId)
+      node.classList.add('dragging')
+      row.classList.add('reordering')
+    }
+    if(x<strip.left+16)row.scrollLeft-=12
+    if(x>strip.right-16)row.scrollLeft+=12
+    const dx=x-originX+row.scrollLeft-start
+    const width=node.offsetWidth
+    const lift=motion.matches?0:Math.max(-7,Math.min(7,(y-originY)*.25))
+    node.style.transform='translate('+dx+'px,'+lift+'px)'
+    index=from
+    for(const [i,tab] of tabs.entries()){
+      if(tab===t||!!tab.pinned!==!!t.pinned)continue
+      const center=tab.node.offsetLeft+tab.node.offsetWidth/2
+      let shift=0
+      if(i>from&&node.offsetLeft+width+dx>center){shift=-width;index=i}
+      if(i<from&&node.offsetLeft+dx<center){shift=width;index=Math.min(index,i)}
+      tab.node.style.transform='translateX('+shift+'px)'
     }
   }
+  const finish=()=>{
+    const left=node.getBoundingClientRect().left
+    cancel()
+    if(!dragging)return
+    run(()=>{
+      moveTab(t,index)
+      const dx=left-node.getBoundingClientRect().left
+      if(!motion.matches&&dx)node.animate([{transform:'translateX('+dx+'px)',offset:0}],tabTiming)
+    })
+  }
+  if(e){
+    node.onlostpointercapture=cancel
+    node.onpointermove=event=>{
+      if(event.pointerId===e.pointerId)move(event.clientX,event.clientY)
+    }
+    node.onpointerup=finish
+  }else{
+    const resume=async()=>{
+      while(!cancelled){
+        const point=await call('trackTab',t.id)
+        if(cancelled)return
+        if(!point||active!==t||sheet.open)return cancel()
+        if(!point.held)return finish()
+        move(point.x,point.y)
+        await new Promise(requestAnimationFrame)
+      }
+    }
+    move(dropX,20)
+    resume().catch(err=>{cancel();say(err)})
+  }
 }
-async function create(saved){
+function releaseTabWidths(){
+  $('tabs').style.removeProperty('--tab-width')
+}
+document.querySelector('.top').addEventListener('mouseleave',releaseTabWidths)
+window.addEventListener('resize',releaseTabWidths)
+function closeWithMouse(t){
+  // Keep the following close button under the pointer until it leaves the strip.
+  if(!t.pinned&&t!==tabs.at(-1)&&t.node.matches(':hover')){
+    const row=$('tabs')
+    const regular=tabs.find(tab=>!tab.pinned&&tab!==active)
+    if(regular)row.style.setProperty('--tab-width',regular.node.getBoundingClientRect().width+'px')
+  }else releaseTabWidths()
+  return closeTab(t)
+}
+const tabTiming={duration:180,easing:'cubic-bezier(.2,.7,.25,1)'}
+const collapsedTab={width:'0px',minWidth:'0px',opacity:0}
+function shiftForTransfer(change){
+  if(motion.matches)return change()
+  const before=tabs.map(({node})=>[node,node.getBoundingClientRect().left])
+  change()
+  for(const [node,left] of before){
+    if(!node.isConnected)continue
+    const dx=left-node.getBoundingClientRect().left
+    if(dx)node.animate([{translate:dx+'px',offset:0}],{duration:130,easing:'ease-out'})
+  }
+}
+async function create(saved,animate=true,at=tabs.length){
+  releaseTabWidths()
   const t={url:'',...saved,id:saved?.id??await call('nextTab'),node:document.createElement('div'),icon:document.createElement('i'),name:document.createElement('span')}
   t.node.className='tab'
   t.select=button('','',()=>choose(t))
@@ -223,16 +360,29 @@ async function create(saved){
   t.sound=document.createElement('i')
   t.sound.className='sound'
   t.select.append(t.icon,t.badge,t.name,t.sound)
-  const close=button('×','Закрыть вкладку',()=>closeTab(t))
+  const close=button('×','Закрыть вкладку',()=>closeWithMouse(t))
   close.className='closeTab'
   t.node.append(t.select,close)
   t.node.oncontextmenu=e=>{
     e.preventDefault()
-    run(async()=>{if(active!==t)await choose(t);await tabTools()})
+    run(async()=>{if(active!==t)await choose(t);await tabTools(e.clientX)})
+  }
+  t.node.onmousedown=e=>{
+    if(e.button!==1)return
+    e.preventDefault()
+    run(()=>closeWithMouse(t))
   }
   t.node.onpointerdown=e=>dragTab(t,e)
-  $('tabs').append(t.node)
-  tabs.push(t)
+  const insert=()=>$('tabs').insertBefore(t.node,tabs[at]?.node??null)
+  if(saved&&!animate&&tabs.length)shiftForTransfer(insert)
+  else insert()
+  tabs.splice(at,0,t)
+  if(animate&&(tabs.length>1||saved)&&!motion.matches){
+    const opening=t.node.animate([{...collapsedTab,offset:0}],tabTiming)
+    opening.onfinish=()=>{
+      if(active===t)t.node.scrollIntoView({block:'nearest',inline:'nearest'})
+    }
+  }
   await choose(t)
   if(tabs.length===2)call('prepare').catch(say)
 }
@@ -246,8 +396,17 @@ async function closeTab(t,moved=false){
   if(!moved&&!privateMode)closed.push({index,url:t.url,pinned:t.pinned,group:t.group})
   if(closed.length>30)closed.shift()
   tabs.splice(index,1)
-  t.node.remove()
-  if(t===active)await choose(tabs[Math.min(index,tabs.length-1)])
+  if(moved)shiftForTransfer(()=>t.node.remove())
+  else if(motion.matches||document.hidden)t.node.remove()
+  else{
+    const width=t.node.getBoundingClientRect().width+'px'
+    t.node.inert=true
+    t.node.classList.remove('active')
+    const closing=t.node.animate([{width,minWidth:width},collapsedTab],{...tabTiming,fill:'forwards'})
+    closing.onfinish=()=>t.node.remove()
+  }
+  updatePlayer()
+  if(t===active)await choose(tabs[Math.min(index,tabs.length-1)],!moved)
   if(!moved&&t.url)await call('close',t.id)
 }
 async function navigate(input,engine){
@@ -360,6 +519,11 @@ async function key(k){
   if(k==='downloads')return transfers()
   if(k==='history')return library('history')
   if(k==='bookmark'){await library('book');return editItem('book')}
+  if(/^tab[1-9]$/.test(k)){
+    const target=k==='tab9'?tabs.at(-1):tabs[Number(k[3])-1]
+    if(target)await choose(target)
+    return
+  }
   if(k==='new')return create()
   if(k==='close')return closeTab(active)
   if(k==='next'||k==='prev')return choose(tabs[(tabs.indexOf(active)+(k==='next'?1:-1)+tabs.length)%tabs.length])
@@ -367,15 +531,16 @@ async function key(k){
   if(k==='address'){
     if(video)await fullscreen(false,false)
     await call('focus')
-    address.focus()
-    address.select()
+    const input=omnibox()
+    input.focus()
+    input.select()
   }
   if(k==='reload'&&active.url)return active.error?reload():call('reload',active.id)
   if(k==='fullscreen')return fullscreen(!full,false)
 }
 window.receive=(id,event)=>run(async()=>{
   if(event.reset){
-    if(window.spare&&!tabs.length)return
+    if(!tabs.length)return
     if(event.reset==='history'){
       ++suggestion
       $('suggestions').replaceChildren()
@@ -388,16 +553,35 @@ window.receive=(id,event)=>run(async()=>{
     return
   }
   if(event.tab){
-    if(window.spare)await loadHome()
-    await create({...event.tab,id})
-    return call('followTab')
+    if(window.spare){await loadHome();window.spare=false}
+    const joining=Number.isFinite(event.dropX)
+    let at=tabs.length
+    if(joining){
+      at=tabs.filter(t=>{
+        const rect=t.node.getBoundingClientRect()
+        return rect.left+rect.width/2<event.dropX
+      }).length
+      at=event.tab.pinned?Math.min(at,pinCount()):Math.max(at,pinCount())
+    }
+    await create({...event.tab,id},joining&&!event.held,at)
+    if(!joining)followTab(active,event.grab).catch(say)
+    else if(event.held)dragTab(active,null,event.dropX)
+    return
   }
   if(event.destination){
     const t=tabs.find(tab=>tab.id===id)
     const {node,icon,name,select,badge,sound,...tab}=t||{}
     const move=t&&!sheet.open&&!video
     if(move&&active===t&&!$('finder').hidden)await stopFind()
-    await call('transfer',id,{destination:event.destination,tab:move?tab:null})
+    const parked=await call('transfer',id,{destination:event.destination,dropX:event.dropX,
+      held:event.held,only:tabs.length===1,tab:move?tab:null})
+    if(parked){
+      t.node.remove()
+      tabs.length=0
+      active=null
+      updatePlayer()
+      return
+    }
     if(move)await closeTab(t,true)
     if(tabs.length>1)call('prepare').catch(say)
     return
@@ -458,6 +642,7 @@ window.receive=(id,event)=>run(async()=>{
   }
   if('video'in event&&t===active)await fullscreen(full,event.video)
   if(event.start){
+    if(music===t){music=null;t.playing=false}
     t.filtered=0
     if(t.grants)t.grants.previous=true
     if(t===active&&!$('finder').hidden)await stopFind()
@@ -489,14 +674,17 @@ address.oninput=()=>{
   active.draft=address.value
   suggest()
 }
-$('query').oninput=()=>active.query=$('query').value
+$('query').oninput=()=>{
+  active.query=$('query').value
+  suggest()
+}
 function submit(id,fn){$(id).onsubmit=e=>{e.preventDefault();run(fn)}}
 submit('bar',()=>navigate(address.value))
 const quick=$('quickEngine')
 function showEngine(){
   const engine=quick.value
   quick.parentElement.title=engine||quick.selectedOptions[0].text
-  $('query').placeholder=engine?'Поиск в '+engine:'Поиск'
+  $('query').placeholder=engine?'Поиск в '+engine+' или адрес сайта':'Поиск или адрес сайта'
 }
 quick.onchange=()=>{
   showEngine()
@@ -548,7 +736,16 @@ click('back',()=>historyStep('back'))
 click('forward',()=>historyStep('forward'))
 click('reload',reload)
 click('retry',reload)
-async function tabTools(){
+function otherTabs(right){
+  const start=right?tabs.indexOf(active)+1:0
+  return tabs.slice(start).filter(t=>!t.pinned&&t!==active)
+}
+async function tabTools(x){
+  const anchor=x??active.node.getBoundingClientRect().left
+  sheet.style.setProperty('--tab-menu-x',anchor+'px')
+  $('closeOthers').disabled=!otherTabs(false).length
+  $('closeRight').disabled=!otherTabs(true).length
+  $('reopenTab').disabled=!closed.length
   $('pin').textContent=active.pinned?'Открепить вкладку':'Закрепить вкладку'
   $('mute').hidden=!active.url||!!active.error
   $('mute').textContent=active.muted?'Включить звук (Ctrl+M)':'Отключить звук (Ctrl+M)'
@@ -561,6 +758,20 @@ async function tabTools(){
   await dialog('tabTools','Действия с вкладкой')
 }
 click('manageTab',tabTools)
+click('closeCurrent',()=>closeTab(active))
+click('reopenTab',async()=>{await dismiss();await key('restore')})
+click('duplicateTab',async()=>{
+  const original=active,index=tabs.indexOf(active)
+  await create()
+  moveTab(active,index+1)
+  if(original.url)await navigate(original.url)
+})
+for(const id of ['closeOthers','closeRight']){
+  click(id,async()=>{
+    await dismiss()
+    for(const t of otherTabs(id==='closeRight').reverse())await closeTab(t)
+  })
+}
 click('pin',async()=>{
   const index=pinCount()
   active.pinned=!active.pinned
@@ -651,6 +862,7 @@ function rememberFavicon(origin,source){
   }
 }
 const brands=new Map([
+  ['soundcloud.com',['SoundCloud','#ff773e']],
   ['youtube.com',['YouTube','#fc4356']],
   ['tuta.com',['Tuta','#ff746e']],
   ['app.tuta.com',['Tuta','#ff746e']],
@@ -864,8 +1076,8 @@ function tintPortrait(source){
   }
   if(!palette.length&&backdrop===neutralTone)return
   const peak=Math.max(1,...sum)
-  backdrop=palette.length?'rgb('+sum.map(v=>Math.round(10+21*v/peak)).join(',')+')':neutralTone
-  const root=document.documentElement.style
+  backdrop=palette.length?'rgb('+sum.map(v=>Math.round(16+6*v/peak)).join(',')+')':neutralTone
+  const root=$('home').style
   root.setProperty('--tone',backdrop)
   // Use the same weighted portrait sample, with a bright floor for dark heroes.
   const low=Math.min(...sum), range=peak-low
@@ -876,22 +1088,25 @@ function tintPortrait(source){
   resizePortrait()
 }
 let portraitTone=neutralTone
-const strip=$('headerTint'), tint=strip.getContext('2d')
 function applyBackground(){
-  $('home').toggleAttribute('data-pixel-header',localStorage.getItem('pixelHeader')!=='off')
+  $('home').toggleAttribute('data-dark-right',localStorage.getItem('darkRight')==='on')
   $('home').toggleAttribute('data-flat',localStorage.getItem('homeGlow')==='off')
-  $('home').toggleAttribute('data-black',localStorage.getItem('blackRight')==='on')
   resizePortrait()
   syncPortrait()
 }
+const strip=$('tabPortrait'),tint=strip.getContext('2d')
+const sparks=[]
 function resizePortrait(){
-  portraitTone=$('home').hasAttribute('data-black')?'#000':backdrop
+  sparks.length=0
+  portraitTone=getComputedStyle($('home')).getPropertyValue('--dark-right')||backdrop
   const width=canvas.clientWidth||strip.clientWidth
   if(!width)return
   const height=canvas.clientHeight||Math.max(1,innerHeight-88)
   const block=Math.max(4,Math.round(height/80))
   const w=canvas.width=shade.width=Math.round(width/block)
   const h=canvas.height=shade.height=Math.round(height/block)
+  strip.width=w
+  strip.height=Math.max(1,Math.round(strip.clientHeight/block))
   const mask=shade.getContext('2d')
   // Use a stable grid so the particles don't sparkle on each new frame.
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){
@@ -903,13 +1118,12 @@ function resizePortrait(){
     mask.globalAlpha=level+(noise-.5)*level*(1-level)*1.45
     mask.fillRect(x,y,1,1)
     if(palette.length&&noise<.42*level*(1-level)){
+      if(noise<.012&&level>.18&&level<.93)sparks.push([x,y,seed])
       mask.fillStyle=palette[Math.floor(Math.abs(seed))%palette.length]
       mask.globalAlpha=1.35*level*(1-level)
       mask.fillRect(x,y,1,1)
     }
   }
-  strip.width=w
-  strip.height=Math.round(strip.clientHeight/block)
   drawPortrait()
 }
 function drawPortrait(){
@@ -919,27 +1133,24 @@ function drawPortrait(){
   const sw=source.videoWidth||source.naturalWidth,sh=source.videoHeight||source.naturalHeight
   if(!sw||!sh)return
   // Both canvases sample adjacent rows of one scaled frame.
-  const w=canvas.width,h=canvas.height+strip.height,scale=Math.max(w/sw,h/sh)
+  const w=canvas.width,h=canvas.height+strip.height,scale=Math.max(w/sw,h*1.08/sh)
   pixels.fillStyle=portraitTone
   pixels.fillRect(0,0,w,h)
-  const x=(w-sw*scale)*(source===still ? .68 : strip.height ? .58 : .31),y=(h-sh*scale)*.25
+  const x=(w-sw*scale)*(source===still ? .68 : .58),y=(h-sh*scale)*.25-h*.06
+  tint.fillStyle=portraitTone
+  tint.fillRect(0,0,w,strip.height)
+  tint.drawImage(source,x,y,sw*scale,sh*scale)
   if(!$('home').hidden){
     pixels.drawImage(source,x,y-strip.height,sw*scale,sh*scale)
     pixels.drawImage(shade,0,0)
-  }
-  if(strip.height){
-    tint.save()
-    tint.fillStyle=portraitTone
-    tint.fillRect(0,0,w,strip.height)
-    tint.globalAlpha=.19
-    tint.fillStyle=document.documentElement.style.getPropertyValue('--hero-accent')||'#888'
-    tint.fillRect(0,0,w,strip.height)
-    tint.globalAlpha=.36
-    tint.drawImage(source,x,y,sw*scale,sh*scale)
-    tint.globalAlpha=1
-    tint.globalCompositeOperation='destination-out'
-    tint.drawImage(shade,0,0)
-    tint.restore()
+    if(!motion.matches&&source===clip){
+      pixels.fillStyle=palette[0]
+      for(const [x,y,phase] of sparks){
+        pixels.globalAlpha=.09*(1+Math.sin(clip.currentTime*1.6+phase))
+        pixels.fillRect(x,y,1,1)
+      }
+      pixels.globalAlpha=1
+    }
   }
 }
 function nextFrame(){
@@ -948,7 +1159,7 @@ function nextFrame(){
   if(!clip.paused)frame=clip.requestVideoFrameCallback(nextFrame)
 }
 function syncPortrait(){
-  const visible=(!$('home').hidden||$('home').hasAttribute('data-pixel-header'))&&$('home').classList.contains('land')&&(!sheet.open||!$('actions').hidden||!$('appearance').hidden)&&!document.hidden&&!contrast.matches
+  const visible=!$('home').hidden&&$('home').classList.contains('land')&&(!sheet.open||!$('actions').hidden||!$('appearance').hidden)&&!document.hidden&&!contrast.matches
   if(!visible||motion.matches){
     clip.pause()
     if(frame)clip.cancelVideoFrameCallback(frame)
@@ -1015,7 +1226,6 @@ function paint(){
   $('homeBooks').hidden=hideLinks
   $('links').hidden=hideLinks
   inventory.hidden=hideLinks
-  inventory.querySelectorAll('.emptySlot').forEach(slot=>slot.remove())
   $('links').replaceChildren()
   settings.links.forEach(([name,url],index)=>{
     $('links').append(linkTile(url,name,index))
@@ -1026,13 +1236,6 @@ function paint(){
     add.setAttribute('aria-label',add.title)
     add.className='link'
     $('links').append(add)
-    const blanks=5-settings.links.length%6
-    for(let i=0;i<blanks;i++){
-      const slot=document.createElement('div')
-      slot.className='emptySlot'
-      slot.setAttribute('aria-hidden','true')
-      inventory.append(slot)
-    }
   }
   orderTiles()
 }
@@ -1187,16 +1390,10 @@ click('fetchHero',async()=>{
     $('heroState').textContent='Не удалось загрузить. Проверьте папку игры и свободное место.'
   }finally{$('fetchHero').disabled=false}
 })
-function applyPalette(color){
-  $('palette').value=color
-  document.documentElement.style.setProperty('--accent',$('palette').value)
-}
 async function appearance(){
-  $('palette').value=localStorage.getItem('accent')||''
   for(const input of $('appearance').querySelectorAll('input'))input.checked=!settings.hidden.includes(input.value)
+  $('darkRight').checked=$('home').hasAttribute('data-dark-right')
   $('homeGlow').checked=!$('home').hasAttribute('data-flat')
-  $('pixelHeader').checked=$('home').hasAttribute('data-pixel-header')
-  $('blackRight').checked=$('home').hasAttribute('data-black')
   const names=new Set(await call('portraits'))
   const saved=await portraitCache().then(cache=>cache.keys()).catch(()=>[])
   for(const key of saved)names.add(new URL(key.url).pathname.split('/').pop().slice(0,-5))
@@ -1210,17 +1407,14 @@ async function appearance(){
 click('look',appearance)
 click('custom',appearance)
 function applyHomeColors(){
+  localStorage.setItem('darkRight',$('darkRight').checked?'on':'off')
   localStorage.setItem('homeGlow',$('homeGlow').checked?'on':'off')
-  localStorage.setItem('pixelHeader',$('pixelHeader').checked?'on':'off')
-  localStorage.setItem('blackRight',$('blackRight').checked?'on':'off')
-  localStorage.setItem('accent',$('palette').value)
-  applyPalette($('palette').value)
   applyBackground()
 }
 function homeOptions(){
   return {frequent:false,hidden:[...$('appearance').querySelectorAll('input[value]:not(:checked)')].map(el=>el.value)}
 }
-$('pixelHeader').onchange=$('homeGlow').onchange=$('blackRight').onchange=$('palette').onchange=applyHomeColors
+$('darkRight').onchange=$('homeGlow').onchange=applyHomeColors
 for(const input of $('appearance').querySelectorAll('input[value]')){
   input.onchange=()=>run(async()=>{
     await save(homeOptions(),false)
@@ -1252,7 +1446,6 @@ async function loadHome(){
   if(privateMode)quick.value='Brave'
   else{
     applyBackground()
-    applyPalette(localStorage.getItem('accent')||'')
   }
   if(privateMode){
     $('incognito').hidden=false
@@ -1274,12 +1467,12 @@ run(async()=>{
   await windowState()
   icon($('tabSearch'),'search')
   icon($('homeBooks'),'book')
-  for(const el of document.querySelectorAll('#sheet button,#retry,#incognito')){
+  for(const el of document.querySelectorAll('#sheet button:not([data-color]):not([data-mode]),#retry,#incognito')){
     const name=el.id?glyphs[el.id]:el.closest('#provider,#groupForm')?'check':'save'
     if(name)icon(el,name,true)
   }
   icon(document.querySelector('#zoom span'),'search',true)
-  for(const [selector,name] of Object.entries({palette:'palette',hero:'image',background:'image',clock:'clock',field:'search',links:'link',
+  for(const [selector,name] of Object.entries({hero:'image',background:'image',clock:'clock',field:'search',links:'link',
     groupName:'group',enabled:'shield',hosts:'file',exceptions:'check',preset:'search',name:'edit',link:'link',category:'trash',
     directory:'folder',filename:'file',mode:'power',pages:'tabs',itemName:'edit',itemUrl:'link',parent:'folder'})){
     const input=document.querySelector('#appearance [value="'+selector+'"]:not(option)')||$(selector)
@@ -1295,12 +1488,12 @@ run(async()=>{
 
 let section, items=[], editingItem, removing, suggestion=0
 async function suggest(){
-  const rev=++suggestion,query=address.value.trim()
+  const rev=++suggestion,query=omnibox().value.trim()
   $('suggestions').replaceChildren()
   if(privateMode||!query)return
   try{
     const rows=await call('history',0,{query})
-    if(rev!==suggestion||query!==address.value.trim())return
+    if(rev!==suggestion||query!==omnibox().value.trim())return
     const seen=new Set()
     for(const row of rows){
       if(seen.has(row.url))continue
@@ -1313,6 +1506,10 @@ async function suggest(){
 const names={book:'Закладки',history:'История',read:'Список чтения',folder:'Папка'}
 click('visits',()=>library('history'))
 click('books',()=>library('book'))
+click('crest',()=>{
+  const rune=$('crest')
+  rune.setAttribute('aria-pressed',String(rune.getAttribute('aria-pressed')!=='true'))
+})
 click('homeBooks',()=>library('book'))
 click('reading',()=>library('read'))
 async function library(kind,query=''){
@@ -1423,7 +1620,7 @@ async function checkpoint(){
 }
 async function restoreSession(snapshot){
   for(const [i,url] of snapshot.tabs.entries()){
-    if(i)await create()
+    if(i)await create(undefined,false)
     active.pinned=i<(snapshot.pins||0)
     active.group=snapshot.groups?.[i]
     draw(active)

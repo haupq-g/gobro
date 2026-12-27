@@ -5,7 +5,7 @@ use webview2_com::{Microsoft::Web::WebView2::Win32::*,*};
 use windows::core::{BOOL,Interface,PWSTR,Result};
 use std::cell::{Cell,RefCell};
 use std::rc::Rc;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState,VK_CONTROL,VK_SHIFT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState,VK_CONTROL,VK_SHIFT,VK_MENU};
 
 struct Pending{
     id:u32,token:u64,args:ICoreWebView2PermissionRequestedEventArgs,wait:ICoreWebView2Deferral
@@ -53,7 +53,10 @@ pub fn keys(c:&ICoreWebView2Controller,app:AppHandle,label:String)->Result<()>{
                 (true,84) if GetKeyState(VK_SHIFT.0 as i32)<0=>"restore",
                 (true,33) if GetKeyState(VK_SHIFT.0 as i32)<0=>"left",
                 (true,34) if GetKeyState(VK_SHIFT.0 as i32)<0=>"right",
-                (true,84)=>"new",(true,87)=>"close",(true,76)=>"address",
+                (true,49..=57) if GetKeyState(VK_SHIFT.0 as i32)>=0&&GetKeyState(VK_MENU.0 as i32)>=0=>
+                    ["tab1","tab2","tab3","tab4","tab5","tab6","tab7","tab8","tab9"][(k-49) as usize],
+                (true,33)=>"prev",(true,34)=>"next",
+                (true,84)=>"new",(true,87|115)=>"close",(true,76)=>"address",
                 (true,9) if GetKeyState(VK_SHIFT.0 as i32)<0=>"prev",
                 (true,9)=>"next",(true,82)|(_,116)=>"reload",(_,122)=>"fullscreen",
                 (_,27)=>"escape",(_,123)|(true,83|79)=>"ignore",_=>return Ok(())
@@ -212,7 +215,6 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
     let counter=blocked.clone();
     v.AddWebResourceRequestedFilter(windows::core::w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
     v.add_WebResourceRequested(&WebResourceRequestedEventHandler::create(Box::new(move|view,args|{
-        if !RULES.with(|r|r.borrow().enabled){return Ok(())}
         let a=args.unwrap();
         let mut uri=PWSTR::null();
         a.Request()?.Uri(&mut uri)?;
