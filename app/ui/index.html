@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="ru"><head>
+<meta name="referrer" content="no-referrer">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="panel.js"></script>
+<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="panel.js"></script><script defer src="tools.js"></script>
 </head><body>
 <header>
 <div class="row top"><canvas id="tabPortrait" aria-hidden="true"></canvas><strong id="incognito" hidden>Приватно</strong><div id="tabs" role="tablist" aria-label="Вкладки"></div><button id="plus" title="Новая вкладка (Ctrl+T)">＋</button>
@@ -11,6 +12,8 @@
 <button id="toggleTrack" title="Пауза"></button>
 <button id="nextTrack" title="Следующий трек"></button>
 </div><button id="tabSearch" title="Поиск по вкладкам (Ctrl+Shift+A)" aria-keyshortcuts="Control+Shift+A"></button>
+<button id="openChat" hidden aria-label="Чат с ИИ" title="Чат с ИИ"></button>
+<button id="openAddons" hidden aria-haspopup="dialog" aria-label="Расширения" title="Расширения"></button>
 <button id="menu" aria-haspopup="dialog" aria-expanded="false" title="Меню (F10)" aria-keyshortcuts="F10">☰</button>
 <div id="windowButtons"><button id="minimize" title="Свернуть"></button><button id="maximize" title="Развернуть"></button><button id="closeWindow" title="Закрыть окно" aria-keyshortcuts="Alt+F4"></button></div></div>
 <form id="finder" class="row nav" hidden><input id="term" aria-label="Найти на странице" maxlength="1024" autocomplete="off"><output id="matches" aria-live="polite"></output><button type="button" id="prior" aria-label="Предыдущее совпадение">↑</button><button aria-label="Следующее совпадение">↓</button><button id="endFind" type="button" aria-label="Закрыть поиск">×</button></form>
@@ -43,7 +46,7 @@
 <img id="menuPreview" alt="">
 <dialog id="sheet" aria-labelledby="heading">
 <div class="row"><h2 id="heading"></h2><button id="dismiss" title="Закрыть">×</button></div>
-<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
+<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
 <div id="tabTools">
 <button id="duplicateTab">Дублировать вкладку</button>
 <button id="pin"></button><button id="mute" aria-keyshortcuts="Control+M"></button>
@@ -63,13 +66,10 @@
 <form id="appearance">
 <label><input type="checkbox" id="darkRight">Тёмный фон справа</label>
 <label><input type="checkbox" id="homeGlow">Свечение за логотипом и поиском</label>
-<label><input type="checkbox" value="background">Показывать портрет</label>
+<label><input type="checkbox" value="background">Показывать фон</label>
 <div id="heroSettings">
-<label>Портрет слева<select id="hero"></select></label>
-<div class="row" id="heroCard">
-<video id="heroPreview" hidden muted playsinline aria-hidden="true"></video>
-<div><output id="heroState" aria-live="polite"></output><button type="button" id="fetchHero">Скачать в gobro</button></div>
-</div>
+<label>Фон слева<select id="hero"></select></label>
+
 </div>
 <label><input type="checkbox" value="clock">Часы и дата</label><label><input type="checkbox" value="field">Поле поиска</label><label><input type="checkbox" value="links">Быстрые ссылки</label><button id="applyHero">Готово</button>
 </form>
@@ -119,6 +119,63 @@
 <button>Сохранить</button><button type="button" id="cancelItem">Отмена</button>
 </form>
 <section id="confirmDelete"><p id="deleteText"></p><button id="confirmYes">Удалить</button><button id="confirmNo">Отмена</button></section>
+<section id="tools" hidden>
+<nav aria-label="Инструменты">
+<button data-pane="passwords">Пароли</button><button data-pane="addons">Расширения</button>
+</nav>
+<section id="passwords" hidden>
+<div id="transferGuide" hidden>
+<ol>
+<li>В прежнем браузере откройте менеджер паролей и экспортируйте пароли в файл CSV.</li>
+<li id="transferStep">Откройте хранилище Gobro.</li>
+<li>Нажмите «Выбрать CSV» и укажите сохранённый файл.</li>
+</ol>
+<p>Пароли в CSV не зашифрованы. После проверки переноса удалите файл и очистите корзину.</p>
+</div>
+<form id="unlock" autocomplete="off" hidden>
+<h3 id="vaultTitle"></h3>
+<p>Записи хранятся на этом ПК и привязаны к вашей учётной записи Windows. Без мастер-пароля восстановить их нельзя.</p>
+<label>Мастер-пароль<input id="master" type="password" autocomplete="new-password" maxlength="256" required></label>
+<label id="repeatLabel">Повторите мастер-пароль<input id="repeatMaster" type="password" autocomplete="new-password" maxlength="256"></label>
+<button id="unlockButton" class="primary"></button>
+</form>
+<div id="unlocked" hidden>
+<div class="row"><button id="addLogin">Добавить</button><button id="importCsv">Выбрать CSV</button><button id="exportCsv">Сохранить в CSV</button><button id="lockVault">Заблокировать</button></div>
+<p>Блокировка через 2 минуты или при выходе из раздела. После переноса удалите открытый CSV.</p>
+<form id="newLogin" autocomplete="off" hidden>
+<label>Адрес сайта<input id="loginSite" type="url" required placeholder="https://example.org" maxlength="8192"></label>
+<label>Логин<input id="loginUser" maxlength="4096"></label>
+<label>Пароль<input id="loginPass" type="password" required autocomplete="new-password" maxlength="16384"></label>
+<button class="primary">Сохранить</button>
+</form>
+<form id="exportForm" autocomplete="off" hidden>
+<p>Все пароли будут видны в файле gobro-passwords.csv. Выберите личную папку без синхронизации. Не открывайте CSV в Excel.</p>
+<label>Подтвердите мастер-пароль<input type="password" id="exportMaster" required autocomplete="new-password" maxlength="256"></label>
+<button>Выбрать папку и выгрузить</button>
+</form>
+<output id="importResult" role="status"></output>
+<input id="findLogin" type="search" placeholder="Поиск по адресу или логину" aria-label="Поиск по адресу или логину" autocomplete="off">
+<div id="logins"></div>
+</div>
+</section>
+<section id="addons" hidden>
+<div class="row"><h3>Установленные</h3><button id="refreshAddons">Обновить</button></div>
+<div id="addonList" aria-live="polite"></div>
+<div class="row"><button id="addonStore" class="primary">Магазин Chrome</button><button id="newAddon" aria-expanded="false">Создать</button><button id="pickAddon">Из папки…</button></div>
+<p>Вставьте ссылку на расширение Manifest V3 или откройте эту панель на его странице в магазине.</p>
+<form class="row" id="storeForm"><input id="storeUrl" type="url" aria-label="Ссылка на расширение Chrome Web Store" placeholder="Ссылка из Chrome Web Store" required autocomplete="off"><button id="storeInstall">Проверить</button></form>
+<form id="addonEditor" hidden>
+<label>Название<input id="extName" required maxlength="60" placeholder="Мой стиль"></label>
+<label>Сайт<input id="extSite" required type="url" placeholder="https://example.org"></label>
+<label>CSS<textarea id="extCss" rows="3" maxlength="64000" spellcheck="false" placeholder="body { font-size: 18px; }"></textarea></label>
+<label>JavaScript<textarea id="extJs" rows="3" maxlength="64000" spellcheck="false" placeholder="document.title = 'Моя страница'"></textarea></label>
+<p>Код действует на всех страницах выбранного сайта. Не вставляйте непроверенный код.</p>
+<button class="primary">Сохранить в папку…</button></form>
+<div id="inspectAddon" hidden><h3 id="addonName"></h3><pre id="addonAccess"></pre>
+<button id="installAddon" class="primary">Установить</button> <button id="cancelAddon">Отмена</button></div>
+
+</section>
+</section>
 <p id="problem" role="alert"></p>
 </dialog><output id="message" hidden></output>
 </body></html>

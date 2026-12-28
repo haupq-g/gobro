@@ -1,6 +1,6 @@
 'use strict'
 const $ = id => document.getElementById(id)
-const call = (action,id=0,value=null) => window.__TAURI_INTERNALS__.invoke('control',{action,id,value})
+const call = window.gobroCall || ((action,id=0,value=null) => window.__TAURI_INTERNALS__.invoke('control',{action,id,value}))
 const tabs = [], sheet = $('sheet'), address = $('address')
 let settings={hidden:[],links:[],search:'',rules:{enabled:false,hosts:[],exceptions:[]}}, active, full=false, video=false
 let privateMode=false
@@ -15,6 +15,8 @@ function say(text){
 function run(fn){queue=queue.then(fn).then(checkpoint).catch(e=>say(String(e)));return queue}
 const icons={home:"M4 10l8-7 8 7v10H4Z M10 20v-6h4v6",back:"M20 12H4m7-7-7 7 7 7",next:"M4 12h16m-7-7 7 7-7 7",close:"M6 6l12 12M6 18 18 6",plus:"M4 12h16M12 4v16",reload:"M20 10a8 8 0 1 0 0 5M20 4v6h-6",menu:"M4 6h16M4 12h16M4 18h16",search:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6",book:"M6 4h12v17l-6-4-6 4Z",info:"M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 11v5m0-9v.5",edit:"M4 7h3m5 0h8M7 5h5v4H7ZM4 17h8m5 0h3m-8-2h5v4h-5Z",warning:"M12 3 2 20h20Z M12 9v5m0 3v.2"}
 icons.minimize='M3 12h18'
+icons.puzzle='M3 4h6a3 3 0 1 1 6 0h5v6a3 3 0 1 1 0 6v5h-6a3 3 0 1 0-6 0H3v-6a3 3 0 1 0 0-6Z'
+icons.chat='M12 2Q13 11 22 12Q13 13 12 22Q11 13 2 12Q11 11 12 2Z'
 icons.maximize='M4 4h16v16H4Z'
 icons.restoreWindow='M4 8h12v12H4ZM8 8V4h12v12h-4'
 icons.pin='M9 3h6l-1 6 4 5H6l4-5Zm3 11v7'
@@ -42,10 +44,11 @@ Object.assign(icons,{
   clock:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 6v6l4 2'
 })
 const glyphs={
+  tools:'group',openTools:'shield',openTransfer:'download',
   newPrivate:'private',create:'plus',manageTab:'tabs',listTabs:'search',restore:'history',find:'search',print:'print',pdf:'file',
   screen:'expand',visits:'history',books:'book',reading:'read',look:'palette',transfers:'download',launch:'power',filtering:'shield',
   engine:'search',cleanup:'trash',about:'info',remove:'close',retry:'reload',ungroup:'back',dissolve:'group',
-  fetchHero:'download',delete:'trash',revoke:'reload',clearSite:'trash',cancelReset:'close',applyReset:'check',keepData:'back',
+  delete:'trash',revoke:'reload',clearSite:'trash',cancelReset:'close',applyReset:'check',keepData:'back',
   erase:'trash',deny:'close',allow:'check',browse:'folder',cancelSave:'close',current:'tabs',skip:'plus',recover:'history',
   addFolder:'folder',cancelItem:'close',confirmYes:'trash',confirmNo:'back',incognito:'private',
   saveFile:'save',permission:'shield',tabTools:'tabs',tabPicker:'search',rules:'shield',details:'info',diagnostics:'info',
@@ -53,6 +56,7 @@ const glyphs={
   item:'book',recovery:'history',launchForm:'power',downloads:'download'
 }
 function icon(el,name,inline=false){
+  if(!icons[name])return
   if(el.dataset.icon===name&&el.firstElementChild?.matches("svg"))return
   el.dataset.icon=name
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
@@ -127,7 +131,7 @@ function draw(t){
   t.select.title=[t.pinned&&'Закреплена',t.group,title,t.muted?'Без звука':t.playing&&'Воспроизведение'].filter(Boolean).join(' · ')
   t.select.setAttribute('aria-label',t.select.title)
   const origin=t.url?new URL(t.url).origin:''
-  const source=origin&&(favicons[origin]||origin+'/favicon.ico')
+  const source=favicons[origin]||''
   t.icon.dataset.origin=origin
   if(t.icon.dataset.source!==source){
     icon(t.icon,origin?(siteInfo(t.url).host==='soundcloud.com'?'SoundCloud':'site'):'home')
@@ -172,7 +176,8 @@ async function dismiss(restore=true){
     pending=null
   }
   if(!$('recovery').hidden&&sheet.open)recoverable=null
-  if(!$('appearance').hidden)releasePreview()
+
+  if(!$('tools').hidden)closeTools()
   sheet.close()
   $('menu').setAttribute('aria-expanded','false')
   const preview=$('menuPreview')
@@ -411,6 +416,7 @@ async function closeTab(t,moved=false){
 }
 async function navigate(input,engine){
   const url=engine?await call('quickSearch',0,{engine,input}):await call('resolve',0,input)
+  if(window.gobroCall)return chrome.tabs.update(active.id,{url})
   const t=active
   await call('open',t.id,url)
   Object.assign(t,{url,draft:undefined,title:'',busy:true,error:'',query:'',stopped:false})
@@ -881,6 +887,7 @@ try{
   if(saved&&typeof saved==='object'&&!Array.isArray(saved))favicons=saved
 }catch{}
 function siteImage(mark,source){
+  if(typeof source!=='string'||source.length>90000||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(source))return
   const image=document.createElement('img')
   image.alt=''
   image.draggable=false
@@ -924,7 +931,7 @@ function siteButton(url,name){
   else icon(mark,'site')
   const origin=new URL(url).origin
   mark.dataset.origin=origin
-  siteImage(mark,favicons[origin]||origin+'/favicon.ico')
+  siteImage(mark,favicons[origin])
   mark.setAttribute('aria-hidden','true')
   if(site.color)mark.style.color=site.color
   open.title=name&&![site.host,'www.'+site.host,url].includes(name.toLowerCase())?name:site.name
@@ -1008,7 +1015,7 @@ click('about',async()=>{
   const info=await call('diagnostics')
   const version=info.runtime
   $('buildInfo').textContent='gobro '+info.version+' · '+info.arch+(info.debug?' · debug':' · release')
-  $('runtimeInfo').textContent='WebView2 · '+(version||'версия неизвестна')
+  $('runtimeInfo').textContent=(info.engine||'WebView2')+' · '+(version||'версия неизвестна')
   $('dbInfo').textContent=privateMode?'Приватное окно · история отключена':info.database?'База профиля открыта':'База профиля недоступна'
   await dialog('diagnostics','О браузере')
 })
@@ -1235,11 +1242,88 @@ function drawMosaic(){
   pixels.fillRect(canvas.width-subdivisions,0,subdivisions,canvas.height)
   pixels.imageSmoothingEnabled=true
 }
+const landscapes=new Map([
+  ['@dawn',['Янтарный рассвет','#302741','#ef8157','#ffe8a6','#9a4f55','#492e46','#191727']],
+  ['@polar',['Полярная ночь','#101334','#369eaa','#cefff3','#245374','#183355','#0c142a']],
+  ['@plum',['Сиреневые сумерки','#241b4f','#cc7bb3','#ffe8f7','#784486','#452961','#18132f']],
+  ['@ember',['Пепельные горы','#231c2a','#bb432c','#ffbe65','#742e31','#411e29','#150f1a']]
+])
+const scenery=document.createElement('canvas')
+scenery.width=160
+scenery.height=192
+function landscape(id){
+  const [,sky,horizon,light,far,near,ink]=landscapes.get(id)
+  const c=scenery.getContext('2d'),t=animateShade?performance.now()/1000:0
+  const gradient=c.createLinearGradient(0,0,0,128)
+  gradient.addColorStop(0,sky)
+  gradient.addColorStop(1,horizon)
+  c.fillStyle=gradient
+  c.fillRect(0,0,160,192)
+  c.fillStyle=light
+  for(let i=0;i<76;i++){
+    c.globalAlpha=.5+.4*Math.sin(t*1.6+i*7)
+    c.fillRect(i*73%160,(i*i*11)%83,1,1)
+  }
+  c.globalAlpha=1
+  const radius=id==='@polar'?15:26
+  for(let y=-radius;y<=radius;y++){
+    const dx=Math.round(Math.sqrt(radius*radius-y*y))
+    c.fillRect(69-dx,76+y,2*dx+1,1)
+  }
+  if(id==='@polar'){
+    for(let x=0;x<160;x++){
+      const y=43+16*Math.sin(x*.05+t*.45)+9*Math.sin(x*.1-t*.6)
+      const glow=c.createLinearGradient(0,y-33,0,y)
+      glow.addColorStop(0,'#52ffdd00')
+      glow.addColorStop(1,'#52ffdd88')
+      c.fillStyle=glow
+      c.fillRect(x,Math.floor(y)-33,1,33)
+    }
+  }
+  for(let i=0;i<24;i++){
+    c.fillStyle=horizon
+    c.globalAlpha=.4
+    c.fillRect(Math.floor((i*57+t*(2+i%4))%210)-50,36+i*29%64,12+i%7*5,1+i%3)
+  }
+  c.globalAlpha=1
+  for(const [k,color] of [far,near,ink].entries()){
+    c.fillStyle=color
+    for(let x=0;x<160;x++){
+      const y=109+k*11+11*Math.sin(x*.071+k*3)+5*Math.sin(x*.16+k)+2*Math.cos(x*.43)
+      c.fillRect(x,Math.floor(y),1,65)
+    }
+  }
+  c.fillStyle=near
+  c.fillRect(0,143,160,49)
+  for(let y=143;y<192;y++){
+    const wave=Math.sin(y*17+t*2)+Math.cos(y*7-t)
+    c.fillStyle=y%3?ink:far
+    c.fillRect(Math.round(12*wave),y,160,1)
+    c.fillStyle=y%4?light:horizon
+    const width=Math.round((2+wave)*6+2)
+    c.fillRect(69+Math.round(wave*5)-width/2|0,y,width,1)
+  }
+  c.fillStyle=ink
+  for(let i=0;i<22;i++){
+    const x=i*7%38,h=18+((i*17)%42)
+    for(let j=0;j<h;j++){
+      const a=Math.floor(j*.15*(1-j%9/18))
+      c.fillRect(x-a,174-h+j,1+2*a,1)
+    }
+    c.fillRect(x,171,2,14)
+  }
+  if(id==='@ember'){
+    c.fillStyle=light
+    for(let i=0;i<65;i++)c.fillRect(Math.floor(i*71%160+3*Math.sin(t+i)),191-Math.floor((i*43+t*(6+i%8))%190),1,2)
+  }
+  return scenery
+}
+
 function drawPortrait(){
   // During a loop seek keep the last rendered frame instead of flashing the poster.
   if(hasVideoFrame&&(clip.seeking||clip.readyState<2))return
-  const source=clip.readyState>=2?clip:still
-  const sw=source.videoWidth||source.naturalWidth,sh=source.videoHeight||source.naturalHeight
+  const source=landscapes.has(currentHero)?landscape(currentHero):clip.readyState>=2?clip:still
+  const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height
   if(!sw||!sh)return
   // Both canvases sample adjacent rows of one scaled frame.
   const w=shade.width,h=shade.height+strip.height,scale=Math.max(w/sw,h*1.08/sh)
@@ -1262,7 +1346,7 @@ function nextFrame(){
 }
 function syncPortrait(){
   clearInterval(shadeTimer)
-  const visible=!$('home').hidden&&$('home').classList.contains('land')&&(!sheet.open||!$('actions').hidden||!$('appearance').hidden)&&!document.hidden&&!contrast.matches
+  const visible=!$('home').hidden&&$('home').classList.contains('land')&&!document.hidden&&!contrast.matches
   animateShade=visible&&!motion.matches
   if(!animateShade){
     clip.pause()
@@ -1282,17 +1366,19 @@ clip.onloadeddata=()=>{
   syncPortrait()
 }
 clip.onerror=()=>{hasVideoFrame=false;if(still.naturalWidth)tintPortrait(still);syncPortrait();say('Видео недоступно. Показан статичный портрет.')}
-still.onload=()=>{if(!hasVideoFrame)tintPortrait(still)}
+still.onload=()=>{if(!hasVideoFrame&&!landscapes.has(currentHero))tintPortrait(still)}
 still.src='juggernaut.png'
 const portraitSize=new ResizeObserver(resizePortrait)
 portraitSize.observe(canvas)
 portraitSize.observe(strip)
 document.addEventListener('visibilitychange',syncPortrait)
 motion.onchange=contrast.onchange=syncPortrait
-const heroPath=id=>'/portraits/'+id+'.webm'
+// CacheStorage accepts HTTP(S) keys. These are local cache keys, never fetched.
+const heroPath=id=>(window.gobroCall?'https://gobro.invalid':'')+'/portraits/'+id+'.webm'
 const portraitCache=()=>caches.open('gobro-portraits-v1')
-const chosenHero=()=>localStorage.getItem('portrait')??'juggernaut'
+const chosenHero=()=>localStorage.getItem('portrait')??'@dawn'
 async function localVideo(hero){
+  if(window.gobroCall)return new Blob([Uint8Array.fromBase64(await call('portrait',0,hero))],{type:'video/webm'})
   const bytes=await window.__TAURI_INTERNALS__.invoke('portrait',{hero})
   return new Blob([bytes],{type:'video/webm'})
 }
@@ -1308,6 +1394,7 @@ async function loadPortrait(){
   clip.load()
   syncPortrait()
   drawPortrait()
+  if(landscapes.has(hero)){tintPortrait(landscape(hero));return}
   if(!hero){if(still.naturalWidth)tintPortrait(still);return}
   try{
     const cached=await portraitCache().then(cache=>cache.match(heroPath(hero))).catch(()=>null)
@@ -1444,56 +1531,15 @@ submit('shortcut',async()=>{
   if(editing<0)$('links').lastChild.scrollIntoView({block:'nearest'})
 })
 
-const heroSelect=$('hero'), heroPreview=$('heroPreview')
+const heroSelect=$('hero')
 const showBackground=$('appearance').querySelector('[value=background]')
-function releasePreview(){
-  heroPreview.hidden=true
-  if(!heroPreview.src)return
-  URL.revokeObjectURL(heroPreview.src)
-  heroPreview.removeAttribute('src')
-  heroPreview.load()
-}
-async function updateHero(){
-  releasePreview()
-  const id=heroSelect.value
+function updateHero(){
   $('heroSettings').hidden=!showBackground.checked
-  $('heroCard').hidden=!id
   icon($('applyHero'),'check',true)
-  if(!id||!showBackground.checked)return
-  $('fetchHero').hidden=true
-  $('heroState').textContent='Проверяем загрузку…'
-  const hit=await portraitCache().then(cache=>cache.match(heroPath(id))).catch(()=>null)
-  if(!hit){
-    $('heroState').textContent='Портрет из папки Steam. Можно сохранить в gobro.'
-    $('fetchHero').hidden=false
-    return
-  }
-  const blob=await hit.blob()
-  heroPreview.onerror=()=>{
-    $('heroState').textContent='Видео не открывается. Скачайте его ещё раз.'
-    $('fetchHero').hidden=false
-    }
-  heroPreview.src=URL.createObjectURL(blob)
-  heroPreview.hidden=false
-  $('heroState').textContent='В gobro · '+(blob.size/1048576).toFixed(1).replace('.',',')+' МБ'
 }
 heroSelect.onchange=()=>run(async()=>{
   localStorage.setItem('portrait',heroSelect.value)
-  await Promise.all([loadPortrait(),updateHero()])
-})
-click('fetchHero',async()=>{
-  const id=heroSelect.value
-  if(!id)return
-  $('fetchHero').disabled=true
-  $('heroState').textContent='Загрузка…'
-  try{
-    const blob=await localVideo(id)
-    await (await portraitCache()).put(heroPath(id),new Response(blob))
-    await updateHero()
-    $('applyHero').focus()
-  }catch{
-    $('heroState').textContent='Не удалось загрузить. Проверьте папку игры и свободное место.'
-  }finally{$('fetchHero').disabled=false}
+  await loadPortrait()
 })
 async function appearance(){
   for(const input of $('appearance').querySelectorAll('input'))input.checked=!settings.hidden.includes(input.value)
@@ -1502,12 +1548,12 @@ async function appearance(){
   const names=new Set(await call('portraits'))
   const saved=await portraitCache().then(cache=>cache.keys()).catch(()=>[])
   for(const key of saved)names.add(new URL(key.url).pathname.split('/').pop().slice(0,-5))
-  heroSelect.replaceChildren(new Option('Статичный портрет',''))
+  heroSelect.replaceChildren(...Array.from(landscapes,([id,[name]])=>new Option(name,id)),new Option('Статичный портрет',''))
   for(const name of [...names].sort())heroSelect.add(new Option(name.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase()),name))
   const chosen=chosenHero()
-  heroSelect.value=names.has(chosen)?chosen:''
+  heroSelect.value=landscapes.has(chosen)||names.has(chosen)?chosen:''
   await dialog('appearance','Вид новой вкладки')
-  await updateHero()
+  updateHero()
 }
 click('look',appearance)
 click('custom',appearance)
@@ -1523,7 +1569,7 @@ $('darkRight').onchange=$('homeGlow').onchange=applyHomeColors
 for(const input of $('appearance').querySelectorAll('input[value]')){
   input.onchange=()=>run(async()=>{
     await save(homeOptions(),false)
-    if(input===showBackground)await updateHero()
+    if(input===showBackground)updateHero()
   })
 }
 submit('appearance',async()=>{
@@ -1554,7 +1600,7 @@ async function loadHome(){
   }
   if(privateMode){
     $('incognito').hidden=false
-    for(const id of ['cleanup','visits','books','reading','look','custom','launch','engine'])$(id).hidden=true
+    for(const id of ['openTools','openTransfer','cleanup','visits','books','reading','look','custom','launch','engine'])$(id).hidden=true
   }
   try{settings=await call('load')}catch{say('Не удалось прочитать настройки. Исходный файл сохранён.')}
   paint()
@@ -1572,7 +1618,7 @@ run(async()=>{
   await windowState()
   icon($('tabSearch'),'search')
   icon($('homeBooks'),'book')
-  for(const el of document.querySelectorAll('#sheet button:not([data-color]):not([data-mode]),#retry,#incognito')){
+  for(const el of document.querySelectorAll('#sheet button:not([data-color]):not([data-mode]):not([data-pane]),#retry,#incognito')){
     const name=el.id?glyphs[el.id]:el.closest('#provider,#groupForm')?'check':'save'
     if(name)icon(el,name,true)
   }
@@ -1584,8 +1630,14 @@ run(async()=>{
     icon(input.closest('label'),name,true)
   }
   privateMode=await call('private')
+  if(!privateMode){
+    icon($('openAddons'),'puzzle')
+    icon($('openChat'),'chat')
+    $('openAddons').hidden=$('openChat').hidden=false
+  }
   if(window.spare)return call('prepared')
   await loadHome()
+  if(window.gobroCall)return initChromium()
   if(window.detachedFrom)return call('ready',window.detachedTab,window.detachedFrom)
   await create()
   await startup()

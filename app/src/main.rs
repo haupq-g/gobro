@@ -3,7 +3,11 @@ mod data;
 mod store;
 use store::Database;
 mod native;
+mod paths;
+mod project;
 mod downloads;
+mod vault;
+mod extensions;
 use serde_json::{json,Value};
 use std::{path::PathBuf,sync::atomic::{AtomicU32,AtomicBool,Ordering::SeqCst}};
 use tauri::{Manager,AppHandle,Webview,WebviewUrl,PhysicalSize,PhysicalPosition,webview::WebviewBuilder};
@@ -184,17 +188,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "history"|"frequent" if private=>return Ok(json!([])),
         "session" if private=>{},
         "load" if private=>return Ok(json!(data::Settings::default())),
-        "quickSearch"=>{
-            let engine=match value["engine"].as_str(){
-                Some("Brave")=>data::BRAVE,
-                Some("Google")=>"https://www.google.com/search?q={q}",
-                Some("Яндекс")=>"https://yandex.ru/search/?text={q}",
-                Some("DuckDuckGo")=>"https://duckduckgo.com/?q={q}",
-                Some("Startpage")=>"https://www.startpage.com/sp/search?query={q}",
-                _=>return Err("Выберите поисковик".into())
-            };
-            return Ok(json!(data::resolve(value["input"].as_str().ok_or("Нет запроса")?,engine)?))
-        }
+        "quickSearch"=>return Ok(json!(data::quick_search(&value)?)),
         "resolve" if private=>return Ok(json!(data::resolve(text()?,data::BRAVE)?)),
         "save" if private=>return Err("В приватном окне настройки не сохраняются".into()),
         "startup"|"options"|"session"|"history"|"frequent"|"forget"|"items"|"put"|"delete"|"toggle"=>{
@@ -222,7 +216,8 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let first=existing.is_err();
             let v=if let Ok(v)=existing{v}else{
                 let b=WebviewBuilder::new(&label,WebviewUrl::External("about:blank".parse()?))
-                    .data_directory(dir.join("Sites"))
+                    .data_directory(dir.join(if private{"PrivateSites"}else{"Sites"}))
+                    .browser_extensions_enabled(!private)
                     .initialization_script(SITE_FONT.as_str())
                     .incognito(private)
                     .on_navigation(|u|u.as_str()=="about:blank"||data::allowed(u))
@@ -249,6 +244,17 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "cancelDownload"=>downloads::cancel(id)?,
         "folder"=>downloads::folder(id)?,
         "browse"=>return Ok(json!(downloads::browse(w.hwnd()?)?)),
+        "pickCsv" if !private=>return Ok(json!(downloads::pick(w.hwnd()?,false)?)),
+        "extensionProfile" if !private=>{
+            let name=format!("extensions-{}",w.label());
+            if app.get_webview(&name).is_none(){
+                let b=WebviewBuilder::new(&name,WebviewUrl::External("about:blank".parse()?))
+                    .data_directory(dir.join("Sites")).browser_extensions_enabled(true)
+                    .on_navigation(|u|u.as_str()=="about:blank")
+                    .on_download(|_,_|false).on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny);
+                w.add_child(b,PhysicalPosition::new(-5,-5),PhysicalSize::new(1,1))?.hide()?;
+            }
+        }
         "show"=>{
             let target=if id==0{None}else{Some(view()?)};
             let old=state(&w,|s|std::mem::replace(&mut s.active,id));
@@ -379,6 +385,15 @@ async fn menu_preview(webview:Webview,id:u32)->std::result::Result<tauri::ipc::R
 }
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
+    if action.starts_with("vault")||action.starts_with("addon"){
+        if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
+        return tauri::async_runtime::spawn_blocking(move||{
+            let dir=webview.state::<PathBuf>();
+            let result=if action.starts_with("vault"){vault::command(&dir,webview.label(),&action,value)}
+                else{extensions::command(&webview,&action,value)};
+            result.map_err(|e|e.to_string())
+        }).await.map_err(|_|"Не удалось выполнить команду")?
+    }
     let (tx,rx)=std::sync::mpsc::channel();
     webview.clone().run_on_main_thread(move||{
         let _=tx.send(execute(webview,&action,id,value).map_err(|e|e.to_string()));
@@ -408,6 +423,11 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
         native::check_mode(&c.CoreWebView2().unwrap()).unwrap();
         native::keys(&c,h,key_view).unwrap();
         let s=c.CoreWebView2().unwrap().Settings().unwrap();
+        use windows::core::Interface;
+        let forms=s.cast::<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings4>().unwrap();
+        forms.SetIsPasswordAutosaveEnabled(false).unwrap();
+        forms.SetIsGeneralAutofillEnabled(false).unwrap();
+        s.SetAreHostObjectsAllowed(false).unwrap();
         s.SetAreDefaultContextMenusEnabled(false).unwrap();
         s.SetAreDevToolsEnabled(false).unwrap();
         s.SetIsZoomControlEnabled(false).unwrap();
@@ -424,6 +444,7 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
             }
         }
         tauri::WindowEvent::Destroyed=>{
+            vault::lock(&panel_name(&win));
             WINDOWS.with_borrow_mut(|m|{m.remove(win.label());});
             // A pending transfer or preloaded panel must never keep the profile locked.
             let others=win.windows();

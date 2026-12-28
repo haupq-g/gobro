@@ -244,6 +244,9 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
         Ok(())
     })),&mut t)?;
     let settings=v.Settings()?;
+    // External tabs never need the panel's native IPC bridge.
+    settings.SetAreHostObjectsAllowed(false)?;
+    settings.SetIsWebMessageEnabled(false)?;
     settings.SetAreDefaultContextMenusEnabled(false)?;
     settings.SetAreDevToolsEnabled(false)?;
     settings.cast::<ICoreWebView2Settings4>()?.SetIsPasswordAutosaveEnabled(false)?;
@@ -266,6 +269,9 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
         let a=args.unwrap();
         a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
         a.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)?;
+        let mut gesture=BOOL::default();
+        a.IsUserInitiated(&mut gesture)?;
+        if !gesture.as_bool(){return Ok(())}
         let mut k=COREWEBVIEW2_PERMISSION_KIND::default();
         a.PermissionKind(&mut k)?;
         let kind=match k{

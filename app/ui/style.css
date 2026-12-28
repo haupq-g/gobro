@@ -240,14 +240,9 @@ label{display:block;margin:12px 0}
 label input[type=checkbox]{margin-right:12px;accent-color:var(--focus)}
 dialog input:not([type=checkbox]),select{display:block;background:var(--input);width:100%;padding:10px;margin-top:6px;border-radius:2px}
 dialog form button,#details button,#permission button,#retry{background:var(--raised)}
-#appearance select,#heroCard{background:var(--input);border:1px solid var(--line);border-radius:6px}
+#appearance select{background:var(--input);border:1px solid var(--line);border-radius:6px}
 #appearance select{padding:8px 10px}
 #appearance select:hover{border-color:var(--edge)}
-#heroCard{gap:12px;padding:12px;margin-bottom:10px}
-#heroPreview{width:78px;height:78px;border-radius:4px;object-fit:cover}
-#heroState{display:block;color:var(--secondary);font-size:13px;line-height:1.45}
-#fetchHero{margin-top:8px;background:var(--raised);border-radius:5px}
-#fetchHero:hover:not(:disabled){background:var(--hover)}
 #appearance #applyHero{width:100%;min-height:36px;margin-top:12px;border-radius:5px;background:var(--focus);color:#19191c;font-weight:700}
 #applyHero:hover:not(:disabled){filter:brightness(1.09)}
 p{overflow-wrap:anywhere;line-height:1.5}
@@ -257,6 +252,34 @@ p{overflow-wrap:anywhere;line-height:1.5}
 
 
 #sheet:has(#library:not([hidden])){width:min(650px,94vw)}
+#sheet:has(#tools:not([hidden])){width:min(570px,95vw);scrollbar-width:thin}
+#tools{margin-top:8px;overflow-wrap:anywhere}
+#tools nav{display:flex;gap:14px;border-bottom:1px solid var(--line);margin-bottom:16px}
+#tools button{background:var(--raised);border-radius:5px;height:auto;min-height:34px;padding:6px 11px}
+#tools nav button{background:none;color:var(--secondary);border-radius:0;padding:7px 4px 10px;border-bottom:2px solid transparent}
+#tools nav [aria-pressed=true]{color:var(--text);border-color:var(--focus)}
+#tools button:hover:enabled{background:var(--hover)}
+#tools button.primary{background:var(--focus);color:var(--page);font-weight:700}
+#tools button.primary:hover{filter:brightness(1.12)}
+#tools h3{margin:14px 0 6px;font-size:16px}
+#tools p,#tools small,#addonAccess,#logins,#addonList{font:500 13px/1.55 Manrope,sans-serif;color:var(--secondary);margin:8px 0 14px}
+#tools .row{flex-wrap:wrap;gap:6px}
+#tools :is(input,textarea){display:block;border-radius:5px;width:100%;margin-top:6px;padding:9px 10px;resize:vertical;background:var(--input)}
+#tools output,#addonAccess{display:block;white-space:pre-wrap;user-select:text}
+#tools output:not(:empty),#inspectAddon,#tools :is(#newLogin,#exportForm){margin:12px 0;padding:12px;background:var(--input);border-radius:5px}
+#tools :is(#newLogin,#exportForm) input{background:var(--surface)}
+#tools .toolRow{display:flex;align-items:center;gap:6px;flex-wrap:wrap;border-top:1px solid var(--line);padding:10px 0;color:var(--text)}
+.toolRow>div{flex:1;min-width:118px;user-select:text}
+#tools .toolRow small{display:block;margin:2px 0 0}
+#tools .toolRow output{width:100%;margin:0;font:15px/1.5 Consolas,monospace}
+#logins,#addonList{max-height:min(34vh,300px);overflow:auto;scrollbar-width:thin;margin-top:12px}
+#openChat svg{stroke-width:1.55;stroke-linejoin:round}
+#addonEditor label{display:block;margin:10px 0}
+#addonEditor textarea{font:13px/1.5 Consolas,monospace}
+#addonEditor,#inspectAddon{border-block:1px solid var(--line);padding:10px 0;margin:10px 0}
+#addons h3{margin-right:auto}
+#storeForm #storeUrl{flex:1;min-width:135px;margin:0}
+#storeForm{margin-bottom:16px}
 #entries{margin-top:12px;max-height:52vh;overflow:auto}
 .entry{border-top:1px solid #ffffff17;padding:5px 0}
 .entry button:first-child{flex:1;text-align:left;height:auto;padding:8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -413,3 +436,30 @@ svg.glyph{
 @container (width < 46px){
   .tab i:has(~ .sound:not([hidden])){display:none}
 }
+#sheet:has(#tools[data-mode=addons]){
+  position:fixed;inset:var(--addons-top) var(--addons-right) auto auto;
+  margin:0;width:min(408px,calc(100vw - 20px));max-height:calc(100dvh - var(--addons-top) - 10px);
+  padding:13px 16px 16px;border-radius:12px;transform-origin:top right;
+  box-shadow:0 12px 32px #0006,0 2px 6px #0003
+}
+#sheet:has(#tools[data-mode=addons])::backdrop{background:transparent}
+@media(prefers-reduced-motion:no-preference){
+  #sheet[open]:has(#tools[data-mode=addons]){animation:menu-in 170ms cubic-bezier(.2,.8,.2,1)}
+}
+#tools:is([data-mode=addons],[data-mode=transfer]) nav{display:none}
+#addons>div:first-child{border-top:1px solid var(--line);padding-top:10px}
+#addons h3{margin:0;font-size:14px}
+#addons #refreshAddons{background:none;color:var(--secondary);font-size:12px}
+#addons #refreshAddons:hover{background:var(--hover);color:var(--text)}
+#addons #addonList{margin:4px 0 14px;max-height:32vh;overflow:auto;scrollbar-width:thin}
+#addons #addonList:not(:has(.toolRow)){padding:12px 14px;background:var(--input);border-radius:8px}
+#addons .toolRow:first-child{border:0}
+#addons .toolRow>div{min-width:90px}
+#addons #addonList+.row>button{flex:auto}
+#addons #storeForm{margin-bottom:0}
+#transferGuide ol{padding:0;list-style:none;counter-reset:step}
+#transferGuide li{display:flex;align-items:flex-start;gap:12px;line-height:1.55;margin:10px 0}
+#transferGuide li::before{counter-increment:step;content:counter(step);border-radius:50%;background:var(--raised);color:var(--focus);flex:none;width:24px;line-height:24px;text-align:center}
+#tools #transferGuide p{padding:10px 12px;background:var(--input);border-radius:7px}
+#tools[data-mode=transfer] :is(#addLogin,#findLogin,#logins,#exportCsv){display:none}
+#tools[data-mode=transfer] #importCsv{background:var(--focus);color:var(--page);font-weight:700}

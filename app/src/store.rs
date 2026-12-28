@@ -2,7 +2,7 @@ use super::{Result,data};
 use rusqlite::{Connection,params};
 use serde_json::{json,Value};
 use std::path::Path;
-use tauri::Url;
+use url::Url;
 
 const HISTORY:&str="CREATE TABLE visits(id INTEGER PRIMARY KEY AUTOINCREMENT,url TEXT NOT NULL,title TEXT NOT NULL,stamp INTEGER NOT NULL DEFAULT(unixepoch()));";
 const LIBRARY:&str="CREATE TABLE items(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,title TEXT NOT NULL,url TEXT NOT NULL,parent INTEGER REFERENCES items(id) ON DELETE RESTRICT,done INTEGER NOT NULL DEFAULT 0);
@@ -143,7 +143,7 @@ pub fn command(db:&Connection,action:&str,id:u32,v:&Value)->Result<Value>{
             let title=field("title")?.trim();
             if !matches!(kind,"folder"|"book"|"read")||title.is_empty()||title.chars().count()>256{return Err("Проверьте название".into())}
             let url=if kind=="folder"{String::new()}else{address(field("url")?)?};
-            let parent=if v["parent"].is_null(){None}else{Some(v["parent"].as_u64().ok_or("Неверная папка")?)};
+            let parent=if v["parent"].is_null(){None}else{Some(v["parent"].as_i64().filter(|n|*n>0).ok_or("Неверная папка")?)};
             if let Some(p)=parent{
                 let valid:bool=db.query_row("WITH RECURSIVE tree(id,parent) AS (SELECT id,parent FROM items WHERE id=?1 AND kind='folder' UNION SELECT i.id,i.parent FROM items i JOIN tree t ON t.parent=i.id) SELECT count(*)>0 AND count(*)<=32 AND sum(id=?2)=0 FROM tree",params![p,id],|r|r.get(0))?;
                 if !valid||kind=="read"{return Err("Невозможно переместить в эту папку".into())}

@@ -10,6 +10,14 @@ original = c.Local.do_GET
 hits = []
 
 def serve(self):
+    if self.path in ('/A','/B'):
+        self.send_response(200)
+        self.send_header('Content-Type','text/html')
+        self.end_headers()
+        self.wfile.write(f"""<title>test{self.path}</title><input><a target="_blank" href="/child">open</a><script>
+        Notification.requestPermission().then(x=>window.withoutClick=x)
+        </script>""".encode())
+        return
     if self.path not in ('/cache', '/file'):
         return original(self)
     marker = self.headers.get('Cookie', '')
@@ -73,6 +81,8 @@ def probe(name, restart):
     assert site(values) == [marker,name]
     site("fetch('/cache').then(r=>r.text()).then(t=>window.cached=t);true")
     wait(f"window.cached==='{marker}'",'site1')
+    wait("window.withoutClick==='denied'",'site1')
+    assert not js('!!pending')
     site("document.querySelector('input').onclick=()=>Notification.requestPermission().then(x=>window.choice=x);true")
     click('input')
     wait('!!pending')

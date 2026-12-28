@@ -1,6 +1,6 @@
 [package]
 name = "gobro"
-version = "0.1.15"
+version = "0.1.21"
 edition = "2024"
 publish = false
 
@@ -11,11 +11,18 @@ tauri-build = "2"
 base64 = "0.23"
 url = "2"
 webview2-com = "0.39.1"
-windows = { version = "0.62.2", features = ["Win32_UI_Input_KeyboardAndMouse","Win32_System_Com","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Storage_FileSystem"] }
+windows = { version = "0.62.2", features = ["Win32_UI_Input_KeyboardAndMouse","Win32_System_Com","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Storage_FileSystem","Win32_Security_Cryptography"] }
+aes-gcm = { version = "0.10", features = ["zeroize"] }
+argon2 = { version = "0.5", features = ["zeroize"] }
+zeroize = { version = "1", features = ["derive"] }
+csv = "1"
+crx3 = "2"
+zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tauri = { version = "2", features = ["custom-protocol", "unstable"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.44", features = ["bundled"] }
 
 [profile.dev]
 debug = 0

@@ -18,24 +18,15 @@ thread_local!{
     static DONE:RefCell<HashMap<u32,PathBuf>>=RefCell::new(HashMap::new());
 }
 
-fn extension(name:&str)->Option<String>{
-    let (stem,ext)=name.rsplit_once('.')?;
-    let base=stem.split('.').next()?.trim().to_uppercase();
-    let ext=ext.to_ascii_lowercase();
-    if name.chars().count()>170||name.contains(['\\','/',':','*','?','"','<','>','|'])||
-        name.chars().any(|c|c.is_control()||matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))||
-        base.is_empty()||matches!(base.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$")||
-        base.starts_with("COM")||base.starts_with("LPT")||
-        !matches!(ext.as_str(),"txt"|"pdf"|"jpg"|"jpeg"|"png"|"webp"|"gif"|"mp3"|"mp4"|"webm"|"wav"|"csv"|"json"){
-        return None
-    }
-    Some(ext)
-}
-
+pub use crate::paths::{destination,extension,local_path};
 pub fn browse(hwnd:HWND)->Result<String>{
+    pick(hwnd,true)
+}
+pub fn pick(hwnd:HWND,folder:bool)->Result<String>{
     unsafe{
         let d:IFileOpenDialog=CoCreateInstance(&FileOpenDialog,None,CLSCTX_INPROC_SERVER)?;
-        d.SetOptions(FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR)?;
+        let mode=if folder{FOS_PICKFOLDERS}else{FOS_FILEMUSTEXIST};
+        d.SetOptions(mode|FOS_FORCEFILESYSTEM|FOS_PATHMUSTEXIST|FOS_NOCHANGEDIR|FOS_DONTADDTORECENT)?;
         if let Err(e)=d.Show(Some(hwnd)){
             if e.code().0 as u32==0x800704c7{return Ok(String::new())}
             return Err(e.into())
@@ -74,25 +65,6 @@ pub fn install(view:&ICoreWebView2,app:AppHandle,tab:u32)->windows::core::Result
             Ok(())
         })),&mut token)
     }
-}
-fn destination(dir:&str,name:&str,ext:&str,profile:&Path)->Result<PathBuf>{
-    if extension(name).as_deref()!=Some(ext){return Err("Проверьте имя и исходное расширение".into())}
-    let path=Path::new(dir);
-    if !path.is_absolute()||dir.starts_with(['\\','/'])||dir.contains('/')||dir.split('\\').any(|s|s==".."||s==".")||dir.matches(':').count()!=1{
-        return Err("Выберите локальную папку".into())
-    }
-    let drive=HSTRING::from(dir.get(..3).ok_or("Недопустимый путь")?);
-    if !matches!(unsafe{windows::Win32::Storage::FileSystem::GetDriveTypeW(&drive)},2|3){
-        return Err("Нужен локальный диск".into())
-    }
-    let real=path.canonicalize()?;
-    if !real.to_string_lossy().trim_start_matches(r"\\?\").eq_ignore_ascii_case(dir.trim_end_matches('\\')) && path.parent().is_some(){
-        return Err("Выберите папку без перенаправления".into())
-    }
-    if real.starts_with(profile.canonicalize()?)||!real.is_dir(){return Err("Эта папка недоступна".into())}
-    let target=path.join(name);
-    if target.try_exists()?{return Err("Файл уже существует. Выберите другое имя".into())}
-    Ok(target)
 }
 fn cleanup(temp:&Path){
     let _=fs::remove_file(temp);

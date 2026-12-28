@@ -1,6 +1,6 @@
 use serde::{Deserialize,Serialize};
 use std::{fs,io::{self,Write},path::Path};
-use tauri::Url;
+use url::Url;
 
 fn heroes()->Option<std::path::PathBuf>{
     [r"D:\SteamLibrary",r"C:\Program Files (x86)\Steam"].into_iter()
@@ -147,6 +147,18 @@ pub fn save(dir:&Path,s:&Settings)->io::Result<()>{
     f.sync_all()?;
     drop(f);
     fs::rename(tmp,dir.join("settings.json"))
+}
+
+pub fn quick_search(value:&serde_json::Value)->Result<String,&'static str>{
+    let engine=match value["engine"].as_str(){
+        Some("Brave")=>BRAVE,
+        Some("Google")=>"https://www.google.com/search?q={q}",
+        Some("Яндекс")=>"https://yandex.ru/search/?text={q}",
+        Some("DuckDuckGo")=>"https://duckduckgo.com/?q={q}",
+        Some("Startpage")=>"https://www.startpage.com/sp/search?query={q}",
+        _=>return Err("Выберите поисковик")
+    };
+    resolve(value["input"].as_str().ok_or("Нет запроса")?,engine)
 }
 
 pub fn resolve(input:&str,search:&str)->Result<String,&'static str>{
