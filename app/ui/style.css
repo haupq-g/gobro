@@ -463,3 +463,4 @@ svg.glyph{
 #tools #transferGuide p{padding:10px 12px;background:var(--input);border-radius:7px}
 #tools[data-mode=transfer] :is(#addLogin,#findLogin,#logins,#exportCsv){display:none}
 #tools[data-mode=transfer] #importCsv{background:var(--focus);color:var(--page);font-weight:700}
+#sheet #saveFile #fileCaution{padding:10px 12px;border-radius:6px;background:#edae4120;color:#ffda99;line-height:1.5}

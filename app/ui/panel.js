@@ -594,17 +594,23 @@ window.receive=(id,event)=>run(async()=>{
     return
   }
   if(event.job)return updateJob(event)
-  if(event.download){
-    if(active.id!==id||sheet.open||video)return call('download',event.download)
-    if(active.previous){
-      Object.assign(active,active.previous,{error:'',busy:false,download:true})
-      draw(active)
+  if(event.download||event.downloadRejected){
+    const tab=tabs.find(t=>t.id===id)
+    if(tab){
+      Object.assign(tab,tab.previous||{url:'',title:''},{error:'',busy:false,download:true})
+      draw(tab)
     }
+    if(event.downloadRejected)return say(event.warning)
+    if(active.id!==id||sheet.open||video)return call('download',event.download)
     asking=event.download
     $('directory').value=event.dir||''
     $('filename').value=event.name
     $('source').textContent='Источник — '+event.origin
-    return dialog('saveFile','Сохранить файл')
+    $('fileCaution').hidden=!event.caution
+    $('confirmSave').textContent=event.caution?'Всё равно сохранить':'Сохранить'
+    await dialog('saveFile','Сохранить файл')
+    if(event.caution)$('cancelSave').focus()
+    return
   }
   if(event.warning)return say(event.warning)
   if(event.key)return key(event.key)
@@ -669,7 +675,7 @@ window.receive=(id,event)=>run(async()=>{
     if(event.end&&!event.cancel&&!t.stopped&&!t.download){
       t.url=t.target||t.url
       t.title='Ошибка загрузки'
-      t.error=(event.end<=5||event.end===9&&t.url.startsWith('https:')?'Защищённое соединение не установлено. ':'Проверьте адрес и соединение. ')+'Код WebView2 — '+event.end
+      t.error=(event.end<=5?'Защищённое соединение не установлено. ':'Проверьте адрес и соединение. ')+'Код WebView2 — '+event.end
     }
     if(!event.end)t.previous={url:t.url,title:t.title}
     t.stopped=false
@@ -1841,6 +1847,8 @@ click('browse',async()=>{
   if(path)$('directory').value=path
 })
 click('pdf',async()=>{
+  $('fileCaution').hidden=true
+  $('confirmSave').textContent='Сохранить'
   $('source').textContent=new URL(active.url).origin
   $('filename').value='Страница.pdf'
   $('directory').value=''

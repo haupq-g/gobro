@@ -3,17 +3,17 @@ use std::path::{Path,PathBuf};
 use windows::core::HSTRING;
 
 pub fn extension(name:&str)->Option<String>{
-    let (stem,ext)=name.rsplit_once('.')?;
-    let base=stem.split('.').next()?.trim().to_uppercase();
+    let (stem,ext)=name.rsplit_once('.').unwrap_or((name,""));
+    let base=name.split('.').next()?.trim().to_uppercase();
+    let device=base.strip_prefix("COM").or_else(||base.strip_prefix("LPT"))
+        .is_some_and(|n|matches!(n,"0"|"1"|"2"|"3"|"4"|"5"|"6"|"7"|"8"|"9"|"¹"|"²"|"³"));
     let ext=ext.to_ascii_lowercase();
-    if name.chars().count()>170||name.contains(['\\','/',':','*','?','"','<','>','|'])||
+    if name.trim().is_empty()||name.ends_with(['.',' '])||name.encode_utf16().count()>255||name.contains(['\\','/',':','*','?','"','<','>','|'])||
         name.chars().any(|c|c.is_control()||matches!(c,'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'))||
-        base.is_empty()||matches!(base.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$")||
-        base.starts_with("COM")||base.starts_with("LPT")||
-        !matches!(ext.as_str(),"txt"|"pdf"|"jpg"|"jpeg"|"png"|"webp"|"gif"|"mp3"|"mp4"|"webm"|"wav"|"csv"|"json"){
+        device||matches!(base.as_str(),"CON"|"PRN"|"AUX"|"NUL"|"CONIN$"|"CONOUT$"){
         return None
     }
-    Some(ext)
+    Some(if stem.is_empty(){String::new()}else{ext})
 }
 
 pub fn local_path(dir:&str)->Result<PathBuf>{

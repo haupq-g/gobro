@@ -95,9 +95,9 @@
 <p id="source"></p>
 <label>Папка<input id="directory" required></label>
 <button type="button" id="browse">Выбрать папку…</button>
-<label>Имя файла<input id="filename" required maxlength="170"></label>
-<p>Сохраняйте только файлы из надёжных источников. Программы и сценарии запрещены.</p>
-<button>Сохранить</button><button type="button" id="cancelSave">Отмена</button>
+<label>Имя файла<input id="filename" required maxlength="255"></label>
+<p id="fileCaution" role="alert" hidden>Файл может быть опасен. Проверьте источник и имя файла. Сохраняйте его, только если доверяете сайту.</p>
+<button id="confirmSave">Сохранить</button><button type="button" id="cancelSave">Отмена</button>
 </form>
 <section id="downloads"><div id="jobs"></div></section>
 <form id="launchForm">

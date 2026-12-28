@@ -55,16 +55,19 @@ pub fn install(view:&ICoreWebView2,app:AppHandle,tab:u32)->windows::core::Result
             let suggested=PathBuf::from(take_pwstr(s));
             let name=suggested.file_name().and_then(|s|s.to_str()).unwrap_or("");
             let Some(ext)=extension(name) else{
-                send(&app,tab,json!({"warning":"Загрузка заблокирована. Недопустимое имя или тип файла."}));
+                send(&app,tab,json!({"warning":"Нельзя сохранить файл с таким именем в Windows.","downloadRejected":true}));
                 return Ok(())
             };
             let id=NEXT.with(|n|{n.set(n.get()+1);n.get()});
             let wait=a.GetDeferral()?;
             ASK.with(|q|q.borrow_mut().insert(id,Request{tab,args:a.clone(),wait,ext}));
-            send(&app,tab,json!({"download":id,"name":name,"dir":app.path().download_dir().ok(),"origin":url.origin().ascii_serialization()}));
+            send(&app,tab,json!({"download":id,"name":name,"caution":url.scheme()!="https"||caution(name),"dir":app.path().download_dir().ok(),"origin":url.origin().ascii_serialization()}));
             Ok(())
         })),&mut token)
     }
+}
+fn caution(name:&str)->bool{
+    !matches!(extension(name).as_deref(),Some("txt"|"pdf"|"jpg"|"jpeg"|"png"|"webp"|"gif"|"mp3"|"mp4"|"webm"|"wav"|"json"))
 }
 fn cleanup(temp:&Path){
     let _=fs::remove_file(temp);
@@ -192,9 +195,13 @@ pub fn folder(id:u32)->Result<()>{
 
 #[test]
 fn file_rules()->Result<()>{
-    for name in ["..\\x.txt","CON.txt","data:bad.txt","x.exe","a/ok.txt","..","x.bat","nul.txt","x\u{202e}.txt"]{
+    for name in ["..\\x.txt","CON.txt","data:bad.txt","COM1.zip","a/ok.txt","..","x.bat.","nul.txt","x\u{202e}.txt","foo ",""]{
         assert!(extension(name).is_none());
     }
+    for name in ["Gobro-Setup-0.1.22.exe","gobro-0.1.22-win64.zip","x.bat","mod.jar","LICENSE",".env","component.msi","x.pdf.EXE"]{
+        assert!(extension(name).is_some()&&caution(name));
+    }
+    assert!(!caution("photo.PNG"));
     let base=std::env::temp_dir().join(format!("gobro-files-{}-{}",std::process::id(),std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()));
     fs::create_dir(&base)?;
     let profile=base.join("profile");
