@@ -179,6 +179,8 @@ async function dismiss(restore=true){
 
   if(!$('tools').hidden)closeTools()
   sheet.close()
+  delete sheet.dataset.anchor
+  $('openDownloads').setAttribute('aria-expanded','false')
   $('menu').setAttribute('aria-expanded','false')
   const preview=$('menuPreview')
   if(preview.src){
@@ -429,10 +431,33 @@ async function reload(){
   active.stopped=active.busy
   await call(active.busy?'stop':'reload',active.id)
 }
+function positionPopup(id){
+  const anchor=$(id).getBoundingClientRect()
+  sheet.dataset.anchor=id
+  sheet.style.setProperty('--popup-top',Math.round(anchor.bottom+6)+'px')
+  sheet.style.setProperty('--popup-right',Math.max(10,Math.min(innerWidth-418,innerWidth-anchor.right))+'px')
+}
+window.addEventListener('resize',()=>{
+  if(sheet.open&&sheet.dataset.anchor)positionPopup(sheet.dataset.anchor)
+})
 async function dialog(id,title){
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
   await call('overlay')
+  if(id==='downloads'||id==='saveFile'){
+    positionPopup('openDownloads')
+    $('openDownloads').setAttribute('aria-expanded','true')
+    if(id==='saveFile'&&!$('folderChoices').querySelector('[data-path]')){
+      const folders=await call('downloadFolders').catch(()=>[])
+      for(const [name,path] of folders){
+        if(!path)continue
+        const choice=button(name,path,()=>{$('directory').value=path})
+        choice.type='button'
+        choice.dataset.path=path
+        $('browse').before(choice)
+      }
+    }
+  }
   $('heading').textContent=title
   if(id!=='actions')icon($('heading'),id==='library'?section:glyphs[id],true)
   $('problem').textContent=''
@@ -1863,6 +1888,8 @@ submit('saveFile',async()=>{
   asking=0
   await transfers()
 })
+icon($('openDownloads'),'download')
+click('openDownloads',transfers)
 click('transfers',transfers)
 function transfers(){
   paintJobs()
@@ -1872,8 +1899,13 @@ function updateJob(event){
   const job=jobs.get(event.job)||{}
   Object.assign(job,event)
   jobs.set(event.job,job)
+  $('openDownloads').classList.toggle('downloading',[...jobs.values()].some(j=>!j.status))
   if(sheet.open&&!$('downloads').hidden)paintJobs()
   else if(event.status)say(job.name+' · '+job.status)
+}
+function fileSize(bytes){
+  const unit=Math.min(3,Math.floor(Math.log(Math.max(1,bytes))/Math.log(1024)))
+  return (bytes/1024**unit).toLocaleString('ru',{maximumFractionDigits:1})+' '+['Б','КБ','МБ','ГБ'][unit]
 }
 function paintJobs(){
   const box=$('jobs')
@@ -1885,8 +1917,14 @@ function paintJobs(){
     text.textContent=job.name
     icon(text,'file',true)
     const detail=document.createElement('small')
-    detail.textContent=(job.status||'Загружается')+' · '+job.bytes.toLocaleString('ru')+(job.total>0?' из '+job.total.toLocaleString('ru'):'')+' Б'
+    detail.textContent=(job.status||'Загружается')+' · '+fileSize(job.bytes||0)+(job.total>0&&!job.status?' из '+fileSize(job.total):'')
     text.append(detail)
+    if(!job.status){
+      const progress=document.createElement('progress')
+      progress.setAttribute('aria-label',job.name)
+      if(job.total>0){progress.max=job.total;progress.value=job.bytes||0}
+      text.append(progress)
+    }
     row.append(text)
     if(!job.status)row.append(button('Отменить','Отменить загрузку',()=>call('cancelDownload',id),'close'))
     if(job.status==='Сохранено')row.append(button('Папка','Открыть папку',()=>call('folder',id),'folder'))

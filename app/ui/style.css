@@ -252,7 +252,7 @@ p{overflow-wrap:anywhere;line-height:1.5}
 
 
 #sheet:has(#library:not([hidden])){width:min(650px,94vw)}
-#sheet:has(#tools:not([hidden])){width:min(570px,95vw);scrollbar-width:thin}
+#sheet:not([data-anchor]):has(#tools:not([hidden])){width:min(570px,95vw);scrollbar-width:thin}
 #tools{margin-top:8px;overflow-wrap:anywhere}
 #tools nav{display:flex;gap:14px;border-bottom:1px solid var(--line);margin-bottom:16px}
 #tools button{background:var(--raised);border-radius:5px;height:auto;min-height:34px;padding:6px 11px}
@@ -436,15 +436,15 @@ svg.glyph{
 @container (width < 46px){
   .tab i:has(~ .sound:not([hidden])){display:none}
 }
-#sheet:has(#tools[data-mode=addons]){
-  position:fixed;inset:var(--addons-top) var(--addons-right) auto auto;
-  margin:0;width:min(408px,calc(100vw - 20px));max-height:calc(100dvh - var(--addons-top) - 10px);
+#sheet[data-anchor]{
+  position:fixed;inset:var(--popup-top) var(--popup-right) auto auto;
+  margin:0;width:min(408px,calc(100vw - 20px));max-height:calc(100dvh - var(--popup-top) - 10px);
   padding:13px 16px 16px;border-radius:12px;transform-origin:top right;
   box-shadow:0 12px 32px #0006,0 2px 6px #0003
 }
-#sheet:has(#tools[data-mode=addons])::backdrop{background:transparent}
+#sheet[data-anchor]::backdrop{background:transparent}
 @media(prefers-reduced-motion:no-preference){
-  #sheet[open]:has(#tools[data-mode=addons]){animation:menu-in 170ms cubic-bezier(.2,.8,.2,1)}
+  #sheet[open][data-anchor]{animation:menu-in 170ms cubic-bezier(.2,.8,.2,1)}
 }
 #tools:is([data-mode=addons],[data-mode=transfer]) nav{display:none}
 #addons>div:first-child{border-top:1px solid var(--line);padding-top:10px}
@@ -464,3 +464,21 @@ svg.glyph{
 #tools[data-mode=transfer] :is(#addLogin,#findLogin,#logins,#exportCsv){display:none}
 #tools[data-mode=transfer] #importCsv{background:var(--focus);color:var(--page);font-weight:700}
 #sheet #saveFile #fileCaution{padding:10px 12px;border-radius:6px;background:#edae4120;color:#ffda99;line-height:1.5}
+
+#openDownloads{position:relative}
+#openDownloads.downloading::after{content:'';position:absolute;right:3px;bottom:3px;width:7px;height:7px;border-radius:50%;background:var(--focus);box-shadow:0 0 0 2px var(--surface)}
+#sheet[data-anchor=openDownloads]{scrollbar-width:thin}
+#sheet[data-anchor=openDownloads]>div:first-child{border-bottom:1px solid var(--line);padding-bottom:8px}
+#saveFile #source{font-size:12px;margin:10px 0}
+#saveFile input{border-radius:6px;margin-top:5px;width:100%;padding:9px 10px}
+#saveFile button,#jobs button{border-radius:6px;background:var(--raised);padding:7px 10px;height:auto}
+#saveFile button:hover,#jobs button:hover{background:var(--hover)}
+#folderChoices,.saveActions{gap:6px;flex-wrap:wrap}
+#folderChoices button{font-size:12px;padding:7px 8px;flex:auto}
+.saveActions{justify-content:flex-end;margin-top:16px}
+#saveFile #confirmSave{background:var(--focus);color:var(--page);font-weight:700}
+#saveFile #confirmSave:hover{filter:brightness(1.12)}
+#jobs{padding-top:10px}
+#jobs .entry:first-child{border-top:0}
+#jobs .entry>div{min-width:0;margin-right:10px}
+#jobs progress{display:block;width:100%;height:6px;accent-color:var(--focus);margin-top:7px}

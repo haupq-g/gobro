@@ -26,20 +26,12 @@ function closeTools(){
   $('addonList').replaceChildren()
   for(const tab of paneButtons)$(tab.dataset.pane).hidden=true
 }
-function positionAddons(){
-  const anchor=$('openAddons').getBoundingClientRect()
-  sheet.style.setProperty('--addons-top',Math.round(anchor.bottom+6)+'px')
-  sheet.style.setProperty('--addons-right',Math.max(10,Math.min(innerWidth-418,innerWidth-anchor.right))+'px')
-}
-window.addEventListener('resize',()=>{
-  if($('tools').dataset.mode==='addons')positionAddons()
-})
 async function selectPane(name,transfer=false){
   closeTools()
   $('problem').textContent=''
   for(const tab of paneButtons)tab.setAttribute('aria-pressed',String(tab.dataset.pane===name))
   const addons=name==='addons'
-  if(addons)positionAddons()
+  if(addons)positionPopup('openAddons')
   $('tools').dataset.mode=addons?'addons':transfer?'transfer':'passwords'
   $('transferGuide').hidden=!transfer
   $('heading').textContent=addons?'Расширения':transfer?'Перенос паролей':'Менеджер паролей'

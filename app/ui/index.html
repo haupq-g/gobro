@@ -13,6 +13,7 @@
 <button id="nextTrack" title="Следующий трек"></button>
 </div><button id="tabSearch" title="Поиск по вкладкам (Ctrl+Shift+A)" aria-keyshortcuts="Control+Shift+A"></button>
 <button id="openChat" hidden aria-label="Чат с ИИ" title="Чат с ИИ"></button>
+<button id="openDownloads" aria-label="Загрузки" title="Загрузки (Ctrl+J)" aria-expanded="false" aria-haspopup="dialog"></button>
 <button id="openAddons" hidden aria-haspopup="dialog" aria-label="Расширения" title="Расширения"></button>
 <button id="menu" aria-haspopup="dialog" aria-expanded="false" title="Меню (F10)" aria-keyshortcuts="F10">☰</button>
 <div id="windowButtons"><button id="minimize" title="Свернуть"></button><button id="maximize" title="Развернуть"></button><button id="closeWindow" title="Закрыть окно" aria-keyshortcuts="Alt+F4"></button></div></div>
@@ -93,11 +94,11 @@
 <div id="permission"><p id="request"></p><div class="row"><button id="deny">Запретить</button><button id="allow">Разрешить один раз</button></div></div>
 <form id="saveFile">
 <p id="source"></p>
-<label>Папка<input id="directory" required></label>
-<button type="button" id="browse">Выбрать папку…</button>
 <label>Имя файла<input id="filename" required maxlength="255"></label>
+<label>Папка<input id="directory" required></label>
+<div id="folderChoices" class="row"><button type="button" id="browse">Другая…</button></div>
 <p id="fileCaution" role="alert" hidden>Файл может быть опасен. Проверьте источник и имя файла. Сохраняйте его, только если доверяете сайту.</p>
-<button id="confirmSave">Сохранить</button><button type="button" id="cancelSave">Отмена</button>
+<div class="row saveActions"><button type="button" id="cancelSave">Отмена</button><button id="confirmSave">Сохранить</button></div>
 </form>
 <section id="downloads"><div id="jobs"></div></section>
 <form id="launchForm">

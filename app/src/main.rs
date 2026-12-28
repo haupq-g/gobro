@@ -243,6 +243,11 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "download"=>downloads::choose(app,id,&value)?,
         "cancelDownload"=>downloads::cancel(id)?,
         "folder"=>downloads::folder(id)?,
+        "downloadFolders"=>return Ok(json!([
+            ("Загрузки",app.path().download_dir().ok()),
+            ("Рабочий стол",app.path().desktop_dir().ok()),
+            ("Документы",app.path().document_dir().ok())
+        ])),
         "browse"=>return Ok(json!(downloads::browse(w.hwnd()?)?)),
         "pickCsv" if !private=>return Ok(json!(downloads::pick(w.hwnd()?,false)?)),
         "extensionProfile" if !private=>{
