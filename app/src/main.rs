@@ -388,8 +388,46 @@ async fn menu_preview(webview:Webview,id:u32)->std::result::Result<tauri::ipc::R
     }).map_err(|e|e.to_string())?;
     rx.recv_timeout(std::time::Duration::from_millis(350)).map(tauri::ipc::Response::new).map_err(|_|"Нет кадра".into())
 }
+fn available_update(releases:&[Value],current:[u32;3])->Option<Value>{
+    releases.iter().filter_map(|release|{
+        if release["draft"]!=false{return None}
+        let version=release["tag_name"].as_str()?.strip_prefix('v')?;
+        let mut parts=version.split('.');
+        let key:[u32;3]=[parts.next()?.parse().ok()?,parts.next()?.parse().ok()?,parts.next()?.parse().ok()?];
+        if key<=current||format!("{}.{}.{}",key[0],key[1],key[2])!=version{return None}
+        let name=format!("Gobro-Setup-{version}.exe");
+        let url=format!("https://github.com/haupq-g/gobro/releases/download/v{version}/{name}");
+        release["assets"].as_array()?.iter().find(|a|a["name"]==name&&a["state"]=="uploaded"&&a["browser_download_url"]==url)?;
+        Some((key,json!({"version":version,"url":url,"preview":release["prerelease"]==true})))
+    }).max_by_key(|r|r.0).map(|r|r.1)
+}
+fn check_update()->Result<Value>{
+    let agent:ureq::Agent=ureq::Agent::config_builder().https_only(true)
+        .timeout_global(Some(std::time::Duration::from_secs(12))).build().into();
+    let bytes=agent.get("https://api.github.com/repos/haupq-g/gobro/releases?per_page=10")
+        .header("User-Agent",concat!("Gobro/",env!("CARGO_PKG_VERSION"))).call()?
+        .body_mut().with_config().limit(2*1024*1024).read_to_vec()?;
+    let releases:Vec<Value>=serde_json::from_slice(&bytes)?;
+    let current=[env!("CARGO_PKG_VERSION_MAJOR").parse()?,env!("CARGO_PKG_VERSION_MINOR").parse()?,env!("CARGO_PKG_VERSION_PATCH").parse()?];
+    Ok(available_update(&releases,current).unwrap_or(Value::Null))
+}
+#[test]
+fn update_selection(){
+    let mut list=[json!({"tag_name":"v0.1.30","draft":false,"prerelease":true,"assets":[{
+        "state":"uploaded","name":"Gobro-Setup-0.1.30.exe",
+        "browser_download_url":"https://github.com/haupq-g/gobro/releases/download/v0.1.30/Gobro-Setup-0.1.30.exe"}]})];
+    assert_eq!(available_update(&list,[0,1,9]).unwrap()["preview"],true);
+    assert!(available_update(&list,[0,1,30]).is_none());
+    list[0]["assets"][0]["browser_download_url"]=json!("https://example.org/setup.exe");
+    assert!(available_update(&list,[0,1,9]).is_none());
+}
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
+    if action=="checkUpdate"{
+        if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
+        return tauri::async_runtime::spawn_blocking(||check_update().map_err(|e|e.to_string()))
+            .await.map_err(|_|"Не удалось проверить обновления")?
+    }
     if action.starts_with("vault")||action.starts_with("addon"){
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(move||{

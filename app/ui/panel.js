@@ -178,6 +178,10 @@ async function dismiss(restore=true){
   if(!$('recovery').hidden&&sheet.open)recoverable=null
 
   if(!$('tools').hidden)closeTools()
+  if(!$('appearance').hidden){
+    stopGallery()
+    gallery.replaceChildren()
+  }
   sheet.close()
   delete sheet.dataset.anchor
   $('openDownloads').setAttribute('aria-expanded','false')
@@ -1125,7 +1129,7 @@ function clock(){
 }
 
 const canvas=$('portrait'), pixels=canvas.getContext('2d',{alpha:false})
-const shade=document.createElement('canvas'), still=new Image()
+const shade=document.createElement('canvas')
 const motion=matchMedia('(prefers-reduced-motion: reduce)'), contrast=matchMedia('(forced-colors: active)')
 const clip=document.createElement('video')
 let hasVideoFrame=false
@@ -1182,7 +1186,7 @@ function resizePortrait(){
   const width=canvas.clientWidth||strip.clientWidth
   if(!width)return
   const height=canvas.clientHeight||Math.max(1,innerHeight-88)
-  const block=Math.max(4,Math.round(height/80))
+  const block=landscapes.has(currentHero)?Math.max(2,height/150):Math.max(4,Math.round(height/80))
   const w=shade.width=mosaic.canvas.width=Math.max(3,Math.round(width/block))
   const h=shade.height=mosaic.canvas.height=Math.round(height/block)
   canvas.width=w*subdivisions
@@ -1279,12 +1283,14 @@ const landscapes=new Map([
   ['@plum',['Сиреневые сумерки','#241b4f','#cc7bb3','#ffe8f7','#784486','#452961','#18132f']],
   ['@ember',['Пепельные горы','#231c2a','#bb432c','#ffbe65','#742e31','#411e29','#150f1a']]
 ])
+for(const [id,title] of pixelScenes)landscapes.set(id,[title])
 const scenery=document.createElement('canvas')
 scenery.width=160
 scenery.height=192
-function landscape(id){
+function landscape(id,target=scenery,t=animateShade?performance.now()/1000:0){
   const [,sky,horizon,light,far,near,ink]=landscapes.get(id)
-  const c=scenery.getContext('2d'),t=animateShade?performance.now()/1000:0
+  const c=target.getContext('2d')
+  if(pixelScenes.has(id)){paintScene(c,id,t);return target}
   const gradient=c.createLinearGradient(0,0,0,128)
   gradient.addColorStop(0,sky)
   gradient.addColorStop(1,horizon)
@@ -1293,7 +1299,12 @@ function landscape(id){
   c.fillStyle=light
   for(let i=0;i<76;i++){
     c.globalAlpha=.5+.4*Math.sin(t*1.6+i*7)
-    c.fillRect(i*73%160,(i*i*11)%83,1,1)
+    const x=i*73%160,y=(i*i*11)%83
+    c.fillRect(x,y,1,1)
+    if(i%13===0&&c.globalAlpha>.7){
+      c.fillRect(x-1,y,3,1)
+      c.fillRect(x,y-1,1,3)
+    }
   }
   c.globalAlpha=1
   const radius=id==='@polar'?15:26
@@ -1322,6 +1333,11 @@ function landscape(id){
     for(let x=0;x<160;x++){
       const y=109+k*11+11*Math.sin(x*.071+k*3)+5*Math.sin(x*.16+k)+2*Math.cos(x*.43)
       c.fillRect(x,Math.floor(y),1,65)
+      if(k<2){
+        c.fillStyle=light+'50'
+        c.fillRect(x,Math.floor(y),1,1+Math.round(2+2*Math.sin(x*.52+k)))
+        c.fillStyle=color
+      }
     }
   }
   c.fillStyle=near
@@ -1333,6 +1349,7 @@ function landscape(id){
     c.fillStyle=y%4?light:horizon
     const width=Math.round((2+wave)*6+2)
     c.fillRect(69+Math.round(wave*5)-width/2|0,y,width,1)
+    if(y%3===0)c.fillRect(Math.round(69+wave*7+(y%2?25:-24)),y,3+y%7,1)
   }
   c.fillStyle=ink
   for(let i=0;i<22;i++){
@@ -1347,20 +1364,20 @@ function landscape(id){
     c.fillStyle=light
     for(let i=0;i<65;i++)c.fillRect(Math.floor(i*71%160+3*Math.sin(t+i)),191-Math.floor((i*43+t*(6+i%8))%190),1,2)
   }
-  return scenery
+  return target
 }
 
 function drawPortrait(){
   // During a loop seek keep the last rendered frame instead of flashing the poster.
-  if(hasVideoFrame&&(clip.seeking||clip.readyState<2))return
-  const source=landscapes.has(currentHero)?landscape(currentHero):clip.readyState>=2?clip:still
-  const sw=source.videoWidth||source.naturalWidth||source.width,sh=source.videoHeight||source.naturalHeight||source.height
+  if(currentHero&&!landscapes.has(currentHero)&&(!hasVideoFrame||clip.seeking||clip.readyState<2))return
+  const source=landscapes.has(currentHero)?landscape(currentHero):clip.readyState>=2?clip:landscape('@dawn')
+  const sw=source.videoWidth||source.width,sh=source.videoHeight||source.height
   if(!sw||!sh)return
   // Both canvases sample adjacent rows of one scaled frame.
   const w=shade.width,h=shade.height+strip.height,scale=Math.max(w/sw,h*1.08/sh)
   pixels.fillStyle=portraitTone
   pixels.fillRect(0,0,w,h)
-  const x=(w-sw*scale)*(source===still ? .68 : .58),y=(h-sh*scale)*.25-h*.06
+  const x=(w-sw*scale)*.58,y=(h-sh*scale)*.25-h*.06
   tint.fillStyle=portraitTone
   tint.fillRect(0,0,w,strip.height)
   tint.drawImage(source,x,y,sw*scale,sh*scale)
@@ -1392,13 +1409,19 @@ clip.onplaying=()=>{
   nextFrame()
 }
 clip.onloadeddata=()=>{
+  fadePortrait()
   hasVideoFrame=true
   tintPortrait(clip)
+  drawPortrait()
   syncPortrait()
 }
-clip.onerror=()=>{hasVideoFrame=false;if(still.naturalWidth)tintPortrait(still);syncPortrait();say('Видео недоступно. Показан статичный портрет.')}
-still.onload=()=>{if(!hasVideoFrame&&!landscapes.has(currentHero))tintPortrait(still)}
-still.src='juggernaut.png'
+function unavailablePortrait(){
+  localStorage.setItem('portrait','@dawn')
+  markSelection()
+  loadPortrait()
+  say('Видео недоступно. Включён «Янтарный рассвет».')
+}
+clip.onerror=()=>{if(clip.src&&!landscapes.has(currentHero))unavailablePortrait()}
 const portraitSize=new ResizeObserver(resizePortrait)
 portraitSize.observe(canvas)
 portraitSize.observe(strip)
@@ -1407,16 +1430,34 @@ motion.onchange=contrast.onchange=syncPortrait
 // CacheStorage accepts HTTP(S) keys. These are local cache keys, never fetched.
 const heroPath=id=>(window.gobroCall?'https://gobro.invalid':'')+'/portraits/'+id+'.webm'
 const portraitCache=()=>caches.open('gobro-portraits-v1')
-const chosenHero=()=>localStorage.getItem('portrait')??'@dawn'
+function chosenHero(){
+  const id=localStorage.getItem('portrait')
+  return id&&(landscapes.has(id)||/^[a-z0-9_]{1,80}$/.test(id))?id:'@dawn'
+}
 async function localVideo(hero){
   if(window.gobroCall)return new Blob([Uint8Array.fromBase64(await call('portrait',0,hero))],{type:'video/webm'})
   const bytes=await window.__TAURI_INTERNALS__.invoke('portrait',{hero})
   return new Blob([bytes],{type:'video/webm'})
 }
+async function portraitBlob(hero){
+  const cached=await portraitCache().then(cache=>cache.match(heroPath(hero))).catch(()=>null)
+  return cached?cached.blob():localVideo(hero)
+}
+function fadePortrait(){
+  if(currentHero&&!motion.matches&&canvas.width&&!$('home').hidden){
+    const old=document.createElement('canvas')
+    old.width=canvas.width;old.height=canvas.height
+    old.getContext('2d').drawImage(canvas,0,0)
+    old.className='portraitFade'
+    canvas.after(old)
+    old.animate([{opacity:1},{opacity:0}],{duration:320,easing:'ease-out'}).finished.then(()=>old.remove())
+  }
+}
 async function loadPortrait(){
   if(settings.hidden.includes('background'))return
   const hero=chosenHero()
   if(currentHero===hero)return
+  if(landscapes.has(hero))fadePortrait()
   currentHero=hero
   hasVideoFrame=false
   clip.pause()
@@ -1424,16 +1465,13 @@ async function loadPortrait(){
   clip.removeAttribute('src')
   clip.load()
   syncPortrait()
-  drawPortrait()
   if(landscapes.has(hero)){tintPortrait(landscape(hero));return}
-  if(!hero){if(still.naturalWidth)tintPortrait(still);return}
   try{
-    const cached=await portraitCache().then(cache=>cache.match(heroPath(hero))).catch(()=>null)
-    const blob=cached?await cached.blob():await localVideo(hero)
+    const blob=await portraitBlob(hero)
     if(currentHero!==hero)return
     clip.src=URL.createObjectURL(blob)
     clip.load()
-  }catch{if(currentHero===hero&&still.naturalWidth)tintPortrait(still)}
+  }catch{if(currentHero===hero)unavailablePortrait()}
 }
 function paint(){
   if(!privateMode){
@@ -1562,29 +1600,173 @@ submit('shortcut',async()=>{
   if(editing<0)$('links').lastChild.scrollIntoView({block:'nearest'})
 })
 
-const heroSelect=$('hero')
-const showBackground=$('appearance').querySelector('[value=background]')
+const gallery=$('gallery'),showBackground=$('appearance').querySelector('[value=background]')
+let heroNames=[],galleryTimer
+const visiblePreviews=new Map()
+function releaseTile(tile){
+  const media=visiblePreviews.get(tile)
+  visiblePreviews.delete(tile)
+  if(media?.tagName==='VIDEO'){
+    media.pause()
+    media.nextElementSibling.classList.remove('ready')
+    media.onerror=null
+    if(media.src)URL.revokeObjectURL(media.src)
+    media.removeAttribute('src')
+    media.load()
+  }
+}
+function stopGallery(){
+  clearInterval(galleryTimer)
+  previewObserver.disconnect()
+  for(const tile of visiblePreviews.keys())releaseTile(tile)
+}
+function updatePreviews(){
+  if(document.hidden)return
+  const time=motion.matches?0:performance.now()/1000
+  for(const [tile,media] of visiblePreviews){
+    if(media.tagName==='CANVAS')landscape(tile.dataset.id,media,time)
+    else if(media.readyState>=2)paintHeroTile(media)
+  }
+}
+function paintHeroTile(video){
+  const tile=video.nextElementSibling
+  const w=video.videoWidth,h=video.videoHeight
+  if(!w||!h)return
+  const scale=Math.max(tile.width/w,tile.height/h)
+  const ctx=tile.getContext('2d')
+  ctx.clearRect(0,0,tile.width,tile.height)
+  ctx.drawImage(video,(tile.width-w*scale)*.44,(tile.height-h*scale)*.52,w*scale,h*scale)
+  tile.classList.add('ready')
+}
+async function previewVideo(tile,media){
+  try{
+    const blob=await portraitBlob(tile.dataset.id)
+    if(visiblePreviews.get(tile)!==media||!media.isConnected||media.src)return
+    media.src=URL.createObjectURL(blob)
+    if(!motion.matches&&!document.hidden)media.play().catch(()=>{})
+  }catch{
+    if(visiblePreviews.get(tile)===media&&media.isConnected)media.onerror?.()
+  }
+}
+const previewObserver=new IntersectionObserver(entries=>{
+  for(const {target:tile,isIntersecting} of entries){
+    if(!tile.isConnected||!isIntersecting||!sheet.open||$('appearance').hidden){
+      releaseTile(tile)
+      continue
+    }
+    if(visiblePreviews.has(tile))continue
+    const media=tile.firstElementChild
+    visiblePreviews.set(tile,media)
+    if(media.tagName==='CANVAS')landscape(tile.dataset.id,media,motion.matches?0:performance.now()/1000)
+    else{
+      media.onerror=()=>{
+        tile.disabled=true
+        tile.title='Не удалось открыть локальное видео'
+        tile.lastElementChild.textContent='Недоступно'
+      }
+      previewVideo(tile,media)
+    }
+  }
+},{root:gallery,threshold:0})
+function syncGallery(){
+  clearInterval(galleryTimer)
+  if(!sheet.open||$('appearance').hidden||$('heroSettings').hidden)return
+  const play=!motion.matches&&!document.hidden
+  for(const media of visiblePreviews.values()){
+    if(media.tagName!=='VIDEO'||!media.src)continue
+    if(play)media.play().catch(()=>{})
+    else media.pause()
+  }
+  if(play)galleryTimer=setInterval(updatePreviews,100)
+}
+document.addEventListener('visibilitychange',syncGallery)
+motion.addEventListener('change',syncGallery)
+function markSelection(){
+  for(const tile of gallery.querySelectorAll('button')){
+    tile.setAttribute('aria-pressed',String(tile.dataset.id===chosenHero()))
+  }
+}
+function showGallery(heroes,reset=true){
+  stopGallery()
+  $('showScenes').setAttribute('aria-pressed',String(!heroes))
+  $('showHeroes').setAttribute('aria-pressed',String(heroes))
+  const search=$('heroSearch')
+  if(reset)search.value=''
+  search.hidden=!heroes||!heroNames.length
+  const query=search.value.trim().toLowerCase().replaceAll(' ','_')
+  const ids=heroes?heroNames.filter(id=>id.includes(query)):Array.from(landscapes.keys())
+  gallery.replaceChildren()
+  gallery.scrollTop=0
+  if(!ids.length){
+    const empty=document.createElement('p')
+    empty.textContent=heroNames.length?'Герой не найден':'Нет локальных портретов. Для этой категории нужны видео из установленной Dota 2.'
+    gallery.append(empty)
+    return
+  }
+  for(const id of ids){
+    const title=heroes?id.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase()):landscapes.get(id)[0]
+    const tile=document.createElement('button')
+    tile.type='button'
+    tile.title=title
+    tile.dataset.id=id
+    const media=document.createElement(heroes?'video':'canvas')
+    media.setAttribute('aria-hidden','true')
+    if(heroes){
+      media.muted=media.loop=media.playsInline=true
+      media.onloadeddata=()=>paintHeroTile(media)
+      media.disablePictureInPicture=true
+    }else{
+      media.width=160
+      media.height=192
+    }
+    const label=document.createElement('span')
+    label.textContent=title
+    tile.append(media)
+    if(heroes){
+      const pixels=document.createElement('canvas')
+      pixels.width=48
+      pixels.height=38
+      pixels.setAttribute('aria-hidden','true')
+      tile.append(pixels)
+    }
+    tile.append(label)
+    tile.onclick=()=>run(async()=>{
+      if(chosenHero()===id)return
+      localStorage.setItem('portrait',id)
+      markSelection()
+      await loadPortrait()
+    })
+    gallery.append(tile)
+    previewObserver.observe(tile)
+  }
+  markSelection()
+  const selected=gallery.querySelector('[aria-pressed=true]')
+  if(selected&&reset)gallery.scrollTop=Math.max(0,selected.offsetTop-gallery.clientHeight/2+selected.offsetHeight/2)
+  syncGallery()
+}
+$('showScenes').onclick=()=>showGallery(false)
+$('showHeroes').onclick=()=>showGallery(true)
+$('heroSearch').oninput=()=>showGallery(true,false)
+$('heroSearch').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
 function updateHero(){
   $('heroSettings').hidden=!showBackground.checked
-  icon($('applyHero'),'check',true)
+  if(showBackground.checked)showGallery(!landscapes.has(chosenHero()))
+  else stopGallery()
 }
-heroSelect.onchange=()=>run(async()=>{
-  localStorage.setItem('portrait',heroSelect.value)
-  await loadPortrait()
-})
 async function appearance(){
-  for(const input of $('appearance').querySelectorAll('input'))input.checked=!settings.hidden.includes(input.value)
+  for(const input of $('appearance').querySelectorAll('input[value]'))input.checked=!settings.hidden.includes(input.value)
   $('darkRight').checked=$('home').hasAttribute('data-dark-right')
   $('homeGlow').checked=!$('home').hasAttribute('data-flat')
   const names=new Set(await call('portraits'))
   const saved=await portraitCache().then(cache=>cache.keys()).catch(()=>[])
   for(const key of saved)names.add(new URL(key.url).pathname.split('/').pop().slice(0,-5))
-  heroSelect.replaceChildren(...Array.from(landscapes,([id,[name]])=>new Option(name,id)),new Option('Статичный портрет',''))
-  for(const name of [...names].sort())heroSelect.add(new Option(name.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase()),name))
-  const chosen=chosenHero()
-  heroSelect.value=landscapes.has(chosen)||names.has(chosen)?chosen:''
+  heroNames=[...names].filter(id=>/^[a-z0-9_]{1,80}$/.test(id)).sort()
+  $('showScenes').lastElementChild.textContent=landscapes.size
+  $('showHeroes').lastElementChild.textContent=heroNames.length
+  icon($('applyHero'),'check',true)
   await dialog('appearance','Вид новой вкладки')
   updateHero()
+  sheet.scrollTop=0
 }
 click('look',appearance)
 click('custom',appearance)
@@ -1654,7 +1836,7 @@ run(async()=>{
     if(name)icon(el,name,true)
   }
   icon(document.querySelector('#zoom span'),'search',true)
-  for(const [selector,name] of Object.entries({hero:'image',background:'image',clock:'clock',field:'search',links:'link',
+  for(const [selector,name] of Object.entries({background:'image',clock:'clock',field:'search',links:'link',
     groupName:'group',enabled:'shield',hosts:'file',exceptions:'check',preset:'search',name:'edit',link:'link',category:'trash',
     directory:'folder',filename:'file',mode:'power',pages:'tabs',itemName:'edit',itemUrl:'link',parent:'folder'})){
     const input=document.querySelector('#appearance [value="'+selector+'"]:not(option)')||$(selector)
@@ -1672,7 +1854,29 @@ run(async()=>{
   if(window.detachedFrom)return call('ready',window.detachedTab,window.detachedFrom)
   await create()
   await startup()
+  if(!privateMode){
+    setTimeout(checkUpdate,4000)
+    setInterval(checkUpdate,6*60*60*1000)
+  }
 })
+
+let dismissedVersion
+async function checkUpdate(){
+  const release=await call('checkUpdate').catch(()=>null)
+  if(!release||release.version===dismissedVersion)return
+  const banner=$('updateBanner')
+  $('updateTitle').textContent=(release.preview?'Предварительная версия':'Доступно обновление')+' Gobro '+release.version
+  $('updateLater').onclick=()=>{
+    dismissedVersion=release.version
+    banner.hidden=true
+  }
+  $('updateGet').onclick=()=>run(async()=>{
+    await create()
+    await navigate(release.url)
+    banner.hidden=true
+  })
+  banner.hidden=false
+}
 
 let section, items=[], editingItem, removing, suggestion=0
 async function suggest(){

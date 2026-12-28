@@ -2,7 +2,7 @@
 <html lang="ru"><head>
 <meta name="referrer" content="no-referrer">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="panel.js"></script><script defer src="tools.js"></script>
+<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
 </head><body>
 <header>
 <div class="row top"><canvas id="tabPortrait" aria-hidden="true"></canvas><strong id="incognito" hidden>Приватно</strong><div id="tabs" role="tablist" aria-label="Вкладки"></div><button id="plus" title="Новая вкладка (Ctrl+T)">＋</button>
@@ -65,14 +65,23 @@
 <label>Исключения для сайтов, по одному в строке<textarea id="exceptions" rows="3" spellcheck="false" placeholder="https://example.org"></textarea></label>
 <p>Рекламные запросы SoundCloud фильтруются автоматически. Исключения действуют и для них.</p><p id="blockedCount"></p><p id="ruleHint"></p><button>Сохранить</button></form>
 <form id="appearance">
-<label><input type="checkbox" id="darkRight">Тёмный фон справа</label>
-<label><input type="checkbox" id="homeGlow">Свечение за логотипом и поиском</label>
-<label><input type="checkbox" value="background">Показывать фон</label>
 <div id="heroSettings">
-<label>Фон слева<select id="hero"></select></label>
-
+<div class="sceneTabs" role="group" aria-label="Категории фонов">
+<button id="showScenes" type="button" aria-controls="gallery">Фоны <span></span></button>
+<button id="showHeroes" type="button" aria-controls="gallery">Герои Dota 2 <span></span></button>
 </div>
-<label><input type="checkbox" value="clock">Часы и дата</label><label><input type="checkbox" value="field">Поле поиска</label><label><input type="checkbox" value="links">Быстрые ссылки</label><button id="applyHero">Готово</button>
+<input type="search" id="heroSearch" placeholder="Поиск героя" aria-label="Поиск героя" autocomplete="off" hidden>
+<div id="gallery" role="group" aria-label="Выбор фона"></div>
+</div>
+<div class="sceneOptions">
+<label><input type="checkbox" value="background">Показывать фон</label>
+<label><input type="checkbox" id="darkRight">Тёмный фон справа</label>
+<label><input type="checkbox" value="clock">Часы и дата</label>
+<label><input type="checkbox" id="homeGlow">Свечение</label>
+<label><input type="checkbox" value="field">Поле поиска</label>
+<label><input type="checkbox" value="links">Быстрые ссылки</label>
+</div>
+<button id="applyHero">Готово</button>
 </form>
 <form id="provider"><label>Система<select id="preset"><option value="">Не выбрана</option><option value="https://www.google.com/search?q={q}">Google</option><option value="https://search.brave.com/search?q={q}">Brave Search</option><option value="custom">Свой шаблон</option></select></label>
 <input id="pattern" aria-label="Шаблон поиска" placeholder="https://example.org/?q={q}">
@@ -179,5 +188,10 @@
 </section>
 <p id="problem" role="alert"></p>
 </dialog><output id="message" hidden></output>
+<aside id="updateBanner" hidden aria-live="polite">
+<strong id="updateTitle"></strong>
+<button id="updateGet" type="button" title="Скачать установщик с GitHub">Скачать</button>
+<button id="updateLater" type="button" aria-label="Напомнить при следующем запуске" title="Позже">×</button>
+</aside>
 </body></html>
 
