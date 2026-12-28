@@ -721,7 +721,7 @@ $('query').oninput=()=>{
   suggest()
 }
 function submit(id,fn){$(id).onsubmit=e=>{e.preventDefault();run(fn)}}
-submit('bar',()=>navigate(address.value))
+submit('bar',()=>navigate(correctLayout(address.value)))
 const quick=$('chooser'),engineMenu=$('engineMenu'),optionsList=$('engineOptions')
 const engines=['Brave','Яндекс','Google','DuckDuckGo','Startpage']
 function showEngine(){
@@ -767,7 +767,7 @@ quick.onchange=()=>{
   if(!privateMode)localStorage.setItem('quickEngine',quick.value)
   $('query').focus()
 }
-submit('field',()=>navigate($('query').value,quick.value))
+submit('field',()=>navigate(correctLayout($('query').value),quick.value))
 function click(id,fn){$(id).onclick=()=>run(fn)}
 click('plus',create)
 click('minimize',()=>call('minimize'))
@@ -1753,7 +1753,20 @@ function updateHero(){
   if(showBackground.checked)showGallery(!landscapes.has(chosenHero()))
   else stopGallery()
 }
+const hints=$('hints'),webHints=$('webHints')
+hints.onchange=webHints.onchange=()=>{
+  localStorage.setItem('hints',hints.checked?'on':'off')
+  webHints.disabled=!hints.checked
+  if(!hints.checked)webHints.checked=false
+  localStorage.setItem('webHints',webHints.checked?'on':'off')
+  ++suggestion
+  clearTimeout(hintTimer)
+  $('suggestions').replaceChildren()
+}
 async function appearance(){
+  hints.checked=localStorage.getItem('hints')!=='off'
+  webHints.disabled=!hints.checked
+  webHints.checked=hints.checked&&localStorage.getItem('webHints')==='on'
   for(const input of $('appearance').querySelectorAll('input[value]'))input.checked=!settings.hidden.includes(input.value)
   $('darkRight').checked=$('home').hasAttribute('data-dark-right')
   $('homeGlow').checked=!$('home').hasAttribute('data-flat')
@@ -1879,21 +1892,37 @@ async function checkUpdate(){
 }
 
 let section, items=[], editingItem, removing, suggestion=0
+let hintTimer
+const commonSearches='погода сегодня|погода завтра|погода на неделю|погода в москве|переводчик|переводчик с английского|курс доллара|курс евро|карта мира|карты онлайн|калькулятор|календарь|новости сегодня|новости спорта|как дела|как сделать скриншот|как скачать видео|как обновить браузер|как установить игру|привет мир|музыка онлайн|фильмы онлайн|яндекс карты|яндекс музыка|ютуб|вконтакте|госуслуги|почта россии|google translate|google maps|youtube|youtube music|github|steam|steam community|discord|twitch|minecraft|dota 2|gobro github'.split('|')
 async function suggest(){
-  const rev=++suggestion,query=omnibox().value.trim()
-  $('suggestions').replaceChildren()
-  if(privateMode||!query)return
-  try{
-    const rows=await call('history',0,{query})
-    if(rev!==suggestion||query!==omnibox().value.trim())return
-    const seen=new Set()
-    for(const row of rows){
-      if(seen.has(row.url))continue
-      seen.add(row.url)
-      $('suggestions').append(new Option(row.title,row.url))
-      if(seen.size===8)break
-    }
-  }catch(e){say(String(e))}
+  clearTimeout(hintTimer)
+  const rev=++suggestion,raw=omnibox().value.trim(),query=correctLayout(raw)
+  const list=$('suggestions')
+  list.replaceChildren()
+  if(privateMode||!query||localStorage.getItem('hints')==='off')return
+  const valid=()=>rev===suggestion&&raw===omnibox().value.trim()
+  const seen=new Set([raw])
+  function add(value,label=''){
+    if(seen.has(value)||list.children.length>=9)return
+    seen.add(value)
+    list.append(new Option(label,value))
+  }
+  add(query,'Русская раскладка')
+  const prefix=query.toLowerCase()
+  for(const item of commonSearches)if(item.startsWith(prefix)&&list.children.length<4)add(item)
+  if(localStorage.getItem('webHints')==='on'&&query.length>=2){
+    hintTimer=setTimeout(async()=>{
+      if(!valid())return
+      const rows=await call('complete',0,query).catch(()=>[])
+      if(valid())for(const item of rows)add(item)
+    },300)
+  }
+  const rows=await call('history',0,{query}).catch(()=>[])
+  if(!valid())return
+  for(const row of rows){
+    if(list.children.length>=6)break
+    add(row.url,row.title)
+  }
 }
 const names={book:'Закладки',history:'История',read:'Список чтения',folder:'Папка'}
 click('visits',()=>library('history'))

@@ -421,8 +421,28 @@ fn update_selection(){
     list[0]["assets"][0]["browser_download_url"]=json!("https://example.org/setup.exe");
     assert!(available_update(&list,[0,1,9]).is_none());
 }
+fn completions(query:&str)->Result<Value>{
+    if !(2..=100).contains(&query.chars().count())||!query.chars().all(|c|c.is_alphabetic()||c==' '||c=='-'){
+        return Ok(json!([]))
+    }
+    let mut url=url::Url::parse("https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&ie=utf-8&oe=utf-8")?;
+    url.query_pairs_mut().append_pair("q",query);
+    let agent:ureq::Agent=ureq::Agent::config_builder().https_only(true).max_redirects(0)
+        .timeout_global(Some(std::time::Duration::from_secs(3))).build().into();
+    let bytes=agent.get(url.as_str()).call()?.body_mut().with_config().limit(65536).read_to_vec()?;
+    let data:Value=serde_json::from_slice(&bytes)?;
+    let rows=data[1].as_array().into_iter().flatten().filter_map(Value::as_str)
+        .filter(|s|s.len()<400&&s.chars().all(|c|c.is_alphanumeric()||" -".contains(c)))
+        .take(5).collect::<Vec<_>>();
+    Ok(json!(rows))
+}
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
+    if action=="complete"{
+        if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
+        return tauri::async_runtime::spawn_blocking(move||completions(value.as_str().unwrap_or("")).unwrap_or(json!([])))
+            .await.map_err(|_|"Ошибка подсказок".to_owned())
+    }
     if action=="checkUpdate"{
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(||check_update().map_err(|e|e.to_string()))

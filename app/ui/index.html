@@ -2,7 +2,7 @@
 <html lang="ru"><head>
 <meta name="referrer" content="no-referrer">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
+<title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="search.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
 </head><body>
 <header>
 <div class="row top"><canvas id="tabPortrait" aria-hidden="true"></canvas><strong id="incognito" hidden>Приватно</strong><div id="tabs" role="tablist" aria-label="Вкладки"></div><button id="plus" title="Новая вкладка (Ctrl+T)">＋</button>
@@ -80,6 +80,8 @@
 <label><input type="checkbox" id="homeGlow">Свечение</label>
 <label><input type="checkbox" value="field">Поле поиска</label>
 <label><input type="checkbox" value="links">Быстрые ссылки</label>
+<label><input type="checkbox" id="hints">Подсказки поиска</label>
+<label title="Отправлять вводимый текст в Google до нажатия Enter"><input type="checkbox" id="webHints">Онлайн от Google</label>
 </div>
 <button id="applyHero">Готово</button>
 </form>
