@@ -149,13 +149,23 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
     if action=="vaultStatus"{return Ok(json!(path.try_exists()?))}
     if action=="vaultLock"{lock(owner);return Ok(Value::Null)}
     let mut session=SESSION.lock().map_err(|_|"Перезапустите gobro")?;
-    if action=="vaultOrigins"{
+    if matches!(action,"vaultOrigins"|"vaultMatches"|"vaultFill"){
         if !path.try_exists()?{return Ok(json!([]))}
         let bytes=read(&path)?;
         if !bytes.starts_with(b"GB02"){return Ok(json!([]))}
         let mut key=Zeroizing::new([0u8;32]);
         key.copy_from_slice(&bytes[4..36]);
         let entries=decrypt(&bytes,&key)?;
+        if action!="vaultOrigins"{
+            let origin=value["origin"].as_str().ok_or("Нет адреса сайта")?;
+            let mut matching=entries.iter().filter(|e|url::Url::parse(&e.url).is_ok_and(|u|
+                u.scheme()=="https"&&data::allowed(&u)&&u.origin().ascii_serialization()==origin));
+            if action=="vaultMatches"{
+                return Ok(json!(matching.map(|e|json!({"username":e.username,"url":e.url})).collect::<Vec<_>>()))
+            }
+            let item=matching.find(|e|value["username"]==e.username&&value["url"]==e.url).ok_or("Запись не найдена")?;
+            return Ok(json!(item.password))
+        }
         let origins:HashSet<_>=entries.iter().filter_map(|e|url::Url::parse(&e.url).ok())
             .filter(|u|data::allowed(u)).map(|u|u.origin().ascii_serialization()).collect();
         return Ok(json!(origins))

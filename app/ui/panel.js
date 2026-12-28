@@ -628,6 +628,7 @@ window.receive=(id,event)=>run(async()=>{
     if(tabs.length>1)call('prepare').catch(say)
     return
   }
+  if('loginStage'in event)return offerLogin(id,event)
   if(event.job)return updateJob(event)
   if(event.download||event.downloadRejected){
     const tab=tabs.find(t=>t.id===id)
@@ -690,6 +691,7 @@ window.receive=(id,event)=>run(async()=>{
   }
   if('video'in event&&t===active)await fullscreen(full,event.video)
   if(event.start){
+    if(t===active)resetLoginOffer()
     if(music===t){music=null;t.playing=false}
     t.filtered=0
     if(t.grants)t.grants.previous=true

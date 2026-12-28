@@ -59,12 +59,67 @@ click('openTransfer',()=>openPane('passwords',true))
 click('openTools',()=>openPane('passwords'))
 icons.key='M15 4a5 5 0 1 1-3.5 8.5L4 20H2v-4l8-8A5 5 0 0 1 15 4ZM16 8h1'
 icon($('saveSiteLogin'),'key')
+const accounts=$('siteAccounts')
+let loginPage='',loginStage=0,probeTimer
+const pendingLogin=new WeakMap()
+function resetLoginOffer(){
+  clearInterval(probeTimer)
+  loginPage=''
+  loginStage=0
+  accounts.onchange=null
+  accounts.hidden=true
+  accounts.replaceChildren()
+}
+function probeForm(){
+  if(!active||active.busy||sheet.open||document.hidden||!loginPage)return
+  call('probeLogin',active.id,{origin:new URL(active.url).origin,probe:true}).catch(()=>{})
+}
+async function useLogin(item,automatic=false){
+  const page=loginPage,tab=active,stage=loginStage
+  if(!page||!stage||!item||sheet.open)return
+  const origin=new URL(tab.url).origin
+  const password=stage&2?await call('vaultFill',0,{origin,...item}):null
+  if(page!==loginPage||tab!==active||stage!==loginStage||sheet.open)return
+  await call('fillLogin',tab.id,{origin,username:item.username,password,automatic})
+  if(!automatic&&stage===1)pendingLogin.set(tab,{origin,item,until:Date.now()+120000})
+  if(stage&2)pendingLogin.delete(tab)
+}
+async function offerLogin(id,{loginStage:stage,origin}){
+  if(!loginPage||active?.id!==id||sheet.open||new URL(active.url).origin!==origin||stage===loginStage)return
+  accounts.hidden=true
+  loginStage=stage
+  if(!stage)return
+  const page=loginPage
+  const items=await call('vaultMatches',0,{origin})
+  if(page!==loginPage||!items.length||sheet.open)return
+  accounts.replaceChildren(new Option('Выбрать логин',''))
+  items.forEach((item,i)=>accounts.add(new Option(item.username||'Без логина',String(i))))
+  accounts.hidden=false
+  accounts.onchange=()=>{
+    const item=items[accounts.selectedIndex-1]
+    accounts.selectedIndex=0
+    if(item)run(()=>useLogin(item))
+  }
+  const pending=pendingLogin.get(active)
+  const saved=pending?.origin===origin&&pending.until>Date.now()&&items.find(i=>i.url===pending.item.url&&i.username===pending.item.username)
+  if(items.length===1||saved)await useLogin(saved||items[0],true)
+}
 function loginHint(){
+  if(active&&pendingLogin.has(active)&&(!active.url||pendingLogin.get(active).origin!==new URL(active.url).origin))pendingLogin.delete(active)
   const key=$('saveSiteLogin')
   const match=!privateMode&&active?.url&&!active.busy&&!active.error&&loginOrigins.has(new URL(active.url).origin)
   key.classList.toggle('hasLogins',!!match)
   key.title=match?'Показать сохранённые логины этого сайта':'Сохранить пароль для сайта'
   key.setAttribute('aria-label',key.title)
+  const page=match&&active.url.startsWith('https://')?active.id+' '+active.url:''
+  if(page!==loginPage){
+    resetLoginOffer()
+    if(page){
+      loginPage=page
+      probeForm()
+      probeTimer=setInterval(probeForm,700)
+    }
+  }
 }
 async function loadLoginHints(){
   if(privateMode||window.gobroCall)return
@@ -145,6 +200,7 @@ function updateLogins({items,report}){
   }
   $('importResult').textContent=lines.join('\n')
   vaultItems=items
+  resetLoginOffer()
   loginOrigins=new Set(items.map(item=>new URL(item.url).origin))
   loginHint()
   renderLogins()

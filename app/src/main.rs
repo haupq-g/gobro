@@ -288,13 +288,19 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             if let Ok(v)=view(){v.close()?}
         }
         "permission"=>native::answer(id,value["token"].as_u64().ok_or("Запрос истёк")?,value["allow"]==true)?,
-        "fillLogin" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
+        "fillLogin"|"probeLogin" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
             let target=view()?;
             let origin=target.url()?;
             if origin.scheme()!="https"||!data::allowed(&origin)||value["origin"]!=origin.origin().ascii_serialization(){
                 return Err("Для заполнения откройте исходный сайт по HTTPS".into())
             }
-            target.eval(format!("({})({})",include_str!("fill-login.js"),value))?;
+            let script=format!("({})({})",include_str!("fill-login.js"),value);
+            if action=="probeLogin"{
+                target.eval_with_callback(script,move|result|{
+                    let stage=serde_json::from_str::<u8>(&result).unwrap_or_default();
+                    let _=deliver(&panel,id,&json!({"loginStage":stage,"origin":value["origin"]}));
+                })?;
+            }else{target.eval(script)?}
         }
         "media" if id!=0=>{
             let action=match text()?{

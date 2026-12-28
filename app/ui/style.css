@@ -550,3 +550,4 @@ svg.glyph{
 #saveSiteLogin.hasLogins{display:flex;align-items:center;gap:6px;padding:0 10px;background:#ffe4ab17;color:#ffe4ab;font:14px Consolas,monospace}
 #saveSiteLogin.hasLogins::after{content:"Пароли"}
 @media(max-width:600px){#saveSiteLogin.hasLogins::after{content:"";width:6px;height:6px;background:currentColor}}
+#siteAccounts{max-width:32%;color:#ffe4ab;background:#322d29;padding:4px 6px;font:14px Consolas,monospace;border-radius:4px}
