@@ -1608,7 +1608,6 @@ function releaseTile(tile){
   visiblePreviews.delete(tile)
   if(media?.tagName==='VIDEO'){
     media.pause()
-    media.nextElementSibling.classList.remove('ready')
     media.onerror=null
     if(media.src)URL.revokeObjectURL(media.src)
     media.removeAttribute('src')
@@ -1625,7 +1624,6 @@ function updatePreviews(){
   const time=motion.matches?0:performance.now()/1000
   for(const [tile,media] of visiblePreviews){
     if(media.tagName==='CANVAS')landscape(tile.dataset.id,media,time)
-    else if(media.readyState>=2)paintHeroTile(media)
   }
 }
 function paintHeroTile(video){
@@ -1637,13 +1635,14 @@ function paintHeroTile(video){
   ctx.clearRect(0,0,tile.width,tile.height)
   ctx.drawImage(video,(tile.width-w*scale)*.44,(tile.height-h*scale)*.52,w*scale,h*scale)
   tile.classList.add('ready')
+  previewObserver.unobserve(video.parentElement)
+  releaseTile(video.parentElement)
 }
 async function previewVideo(tile,media){
   try{
     const blob=await portraitBlob(tile.dataset.id)
     if(visiblePreviews.get(tile)!==media||!media.isConnected||media.src)return
     media.src=URL.createObjectURL(blob)
-    if(!motion.matches&&!document.hidden)media.play().catch(()=>{})
   }catch{
     if(visiblePreviews.get(tile)===media&&media.isConnected)media.onerror?.()
   }
@@ -1672,12 +1671,7 @@ function syncGallery(){
   clearInterval(galleryTimer)
   if(!sheet.open||$('appearance').hidden||$('heroSettings').hidden)return
   const play=!motion.matches&&!document.hidden
-  for(const media of visiblePreviews.values()){
-    if(media.tagName!=='VIDEO'||!media.src)continue
-    if(play)media.play().catch(()=>{})
-    else media.pause()
-  }
-  if(play)galleryTimer=setInterval(updatePreviews,100)
+  if(play&&$('showScenes').getAttribute('aria-pressed')==='true')galleryTimer=setInterval(updatePreviews,100)
 }
 document.addEventListener('visibilitychange',syncGallery)
 motion.addEventListener('change',syncGallery)
@@ -1712,7 +1706,7 @@ function showGallery(heroes,reset=true){
     const media=document.createElement(heroes?'video':'canvas')
     media.setAttribute('aria-hidden','true')
     if(heroes){
-      media.muted=media.loop=media.playsInline=true
+      media.preload='auto'
       media.onloadeddata=()=>paintHeroTile(media)
       media.disablePictureInPicture=true
     }else{

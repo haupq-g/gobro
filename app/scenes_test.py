@@ -16,7 +16,10 @@ def scenes():
   print('PASS',name)
  s.click('showHeroes')
  if s.js("heroNames.length"):
-  s.wait("gallery.querySelector('video[src]')?.currentTime>0&&visiblePreviews.size<16")
+  s.wait("gallery.querySelector('canvas.ready')&&!gallery.querySelector('video[src]')")
+  s.js("window.thumb=gallery.querySelector('canvas.ready');window.stillFrame=thumb.toDataURL();true")
+  time.sleep(.4)
+  assert s.js("thumb.toDataURL()===stillFrame")
   s.wait("gallery.querySelector('canvas.ready')?.width===48&&getComputedStyle(gallery.querySelector('video')).display==='none'")
   s.js("$('heroSearch').value=heroNames[0];$('heroSearch').oninput();true")
   s.wait("gallery.firstElementChild.dataset.id===heroNames[0]")
