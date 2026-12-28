@@ -84,22 +84,35 @@ fn decrypt(bytes:&[u8],key:&Key)->Result<Vec<Entry>>{
 }
 
 fn import(input:impl Read,entries:&mut Vec<Entry>)->Result<Value>{
-    let mut reader=csv::Reader::from_reader(input);
+    let mut bytes=Zeroizing::new(Vec::new());
+    input.take(LIMIT as u64+1).read_to_end(&mut bytes)?;
+    if bytes.len()>LIMIT{return Err("CSV не должен превышать 16 МБ".into())}
+    let header=bytes.split(|&b|b==b'\n').next().unwrap_or_default();
+    let delimiter=header.iter().copied().find(|b|matches!(b,b','|b';'|b'\t')).unwrap_or(b',');
+    let mut reader=csv::ReaderBuilder::new().delimiter(delimiter).from_reader(bytes.as_slice());
     let headers=reader.headers().map_err(|_|"Нужен CSV в UTF-8")?;
-    let column=|name:&str|headers.iter().position(|v|v.trim().eq_ignore_ascii_case(name))
-        .ok_or("Нужны столбцы url, username, password в CSV с запятыми");
-    let (url,user,pass)=(column("url")?,column("username")?,column("password")?);
+    let column=|names:&[&str]|names.iter().find_map(|name|headers.iter().position(|v|v.trim().to_lowercase()==*name))
+        .ok_or("Нужен CSV в UTF-8 со столбцами url, username и password (сайт, логин и пароль).");
+    let url=column(&["url","login_uri","website","сайт","адрес сайта"])?;
+    let user=column(&["username","login_username","login","имя пользователя","логин"])?;
+    let pass=column(&["password","login_password","пароль"])?;
     let mut known:HashSet<_>=entries.iter().map(|e|(e.url.clone(),e.username.clone())).collect();
-    let (mut added,mut duplicate,mut invalid)=(0,0,0);
+    let (mut added,mut duplicate,mut invalid,mut empty,mut bad_url,mut long)=(0,0,0,0,0,0);
     for row in reader.records(){
         let row=row.map_err(|_|"Ошибка формата CSV. Изменения не сохранены")?;
         let e=Entry{url:row[url].trim().to_owned(),username:row[user].to_owned(),password:row[pass].to_owned()};
-        if !e.valid(){invalid+=1;continue}
+        if !e.valid(){
+            invalid+=1;
+            if e.password.is_empty(){empty+=1}
+            else if e.url.len()>8192||e.username.len()>4096||e.password.len()>16384{long+=1}
+            else{bad_url+=1}
+            continue
+        }
         if !known.insert((e.url.clone(),e.username.clone())){duplicate+=1;continue}
         entries.push(e);
         added+=1;
     }
-    Ok(json!({"added":added,"duplicate":duplicate,"invalid":invalid}))
+    Ok(json!({"added":added,"duplicate":duplicate,"invalid":invalid,"empty":empty,"badUrl":bad_url,"long":long}))
 }
 
 fn export(path:&Path,entries:&[Entry])->Result<()>{
@@ -183,7 +196,7 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
                 }
                 let file=fs::File::open(path)?;
                 if file.metadata()?.len()>LIMIT as u64{return Err("CSV не должен превышать 16 МБ".into())}
-                report=import(file.take(LIMIT as u64+1),&mut entries)?;
+                report=import(file,&mut entries)?;
             }
             "vaultExport"=>{
                 let verified=decrypt(&bytes,&derive(&master,salt)?)?;
@@ -210,7 +223,12 @@ mod tests{
         let mut entries=vec![];
         let data="\u{feff}url,username,password,note\r\nhttps://example.org,я,\"fake,\nsecret\",a\r\nhttps://example.org,я,other,\r\nfile:///bad,x,bad,\r\n";
         let report=import(data.as_bytes(),&mut entries).unwrap();
-        assert_eq!(report,json!({"added":1,"duplicate":1,"invalid":1}));
+        assert_eq!(report,json!({"added":1,"duplicate":1,"invalid":1,"empty":0,"badUrl":1,"long":0}));
+        let csv="Сайт;Логин;Пароль\nhttps://example.net;test;\"a;b\"\nhttps://example.com;test;\n";
+        let mut other=vec![];
+        let report=import(csv.as_bytes(),&mut other).unwrap();
+        assert_eq!(report["empty"],1);
+        assert_eq!(other[0].password,"a;b");
         let salt=[1;16];
         let key=Zeroizing::new([2;32]);
         save(&path,&salt,&key,&entries).unwrap();

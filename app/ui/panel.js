@@ -1853,7 +1853,7 @@ run(async()=>{
   if(!privateMode){
     icon($('openAddons'),'puzzle')
     icon($('openChat'),'chat')
-    $('openAddons').hidden=$('openChat').hidden=false
+    $('saveSiteLogin').hidden=$('openAddons').hidden=$('openChat').hidden=false
   }
   if(window.spare)return call('prepared')
   await loadHome()

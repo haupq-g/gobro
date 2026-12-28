@@ -20,7 +20,7 @@
 <form id="finder" class="row nav" hidden><input id="term" aria-label="Найти на странице" maxlength="1024" autocomplete="off"><output id="matches" aria-live="polite"></output><button type="button" id="prior" aria-label="Предыдущее совпадение">↑</button><button aria-label="Следующее совпадение">↓</button><button id="endFind" type="button" aria-label="Закрыть поиск">×</button></form>
 <div class="row nav" id="navigation">
 <button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button>
-<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" list="suggestions" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><datalist id="suggestions"></datalist></form>
+<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" list="suggestions" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><datalist id="suggestions"></datalist><button type="button" id="saveSiteLogin" title="Сохранить пароль для сайта" aria-label="Сохранить пароль для сайта" hidden></button></form>
 </div></header>
 <main id="home">
 <canvas id="portrait" aria-hidden="true"></canvas>
@@ -152,13 +152,13 @@
 <button id="unlockButton" class="primary"></button>
 </form>
 <div id="unlocked" hidden>
-<div class="row"><button id="addLogin">Добавить</button><button id="importCsv">Выбрать CSV</button><button id="exportCsv">Сохранить в CSV</button><button id="lockVault">Заблокировать</button></div>
+<div class="row"><button id="addLogin" class="primary">+ Добавить пароль</button><button id="importCsv">Выбрать CSV</button><button id="exportCsv">Экспорт CSV</button><button id="lockVault">Заблокировать</button></div>
 <p>Блокировка через 2 минуты или при выходе из раздела. После переноса удалите открытый CSV.</p>
 <form id="newLogin" autocomplete="off" hidden>
-<label>Адрес сайта<input id="loginSite" type="url" required placeholder="https://example.org" maxlength="8192"></label>
+<label>Адрес сайта<input id="loginSite" type="text" inputmode="url" required placeholder="https://example.org" maxlength="8192"></label>
 <label>Логин<input id="loginUser" maxlength="4096"></label>
 <label>Пароль<input id="loginPass" type="password" required autocomplete="new-password" maxlength="16384"></label>
-<button class="primary">Сохранить</button>
+<div class="row"><button id="saveLogin" type="submit" class="primary">Сохранить</button><button type="button" id="cancelLogin">Отмена</button></div>
 </form>
 <form id="exportForm" autocomplete="off" hidden>
 <p>Все пароли будут видны в файле gobro-passwords.csv. Выберите личную папку без синхронизации. Не открывайте CSV в Excel.</p>
@@ -166,7 +166,7 @@
 <button>Выбрать папку и выгрузить</button>
 </form>
 <output id="importResult" role="status"></output>
-<input id="findLogin" type="search" placeholder="Поиск по адресу или логину" aria-label="Поиск по адресу или логину" autocomplete="off">
+<h3 id="loginCount"></h3><input id="findLogin" type="search" placeholder="Поиск по адресу или логину" aria-label="Поиск по адресу или логину" autocomplete="off">
 <div id="logins"></div>
 </div>
 </section>

@@ -1,8 +1,10 @@
 'use strict'
-let vaultTimer, vaultItems=[], addonPreview
+let vaultTimer, vaultItems=[], addonPreview, saveSite=''
 const paneButtons=$('tools').querySelectorAll('[data-pane]')
 
 function clearVault(){
+  saveSite=''
+  $('loginCount').textContent=''
   clearTimeout(vaultTimer)
   vaultItems=[]
   $('logins').replaceChildren()
@@ -54,6 +56,15 @@ async function openPane(name,transfer=false){
 }
 click('openTransfer',()=>openPane('passwords',true))
 click('openTools',()=>openPane('passwords'))
+icons.key='M15 4a5 5 0 1 1-3.5 8.5L4 20H2v-4l8-8A5 5 0 0 1 15 4ZM16 8h1'
+icon($('saveSiteLogin'),'key')
+click('saveSiteLogin',async()=>{
+  if(privateMode||!/^https?:\/\//i.test(active.url))return
+  const site=new URL(active.url).origin
+  await openPane('passwords')
+  saveSite=site
+  $('vaultTitle').textContent='Сохранить пароль · '+site
+})
 click('openAddons',()=>openPane('addons'))
 function storeId(url){
   return url.match(/^https:\/\/chromewebstore\.google\.com\/detail\/(?:[^/?#]+\/)?([a-p]{32})(?:[/?#]|$)/)?.[1]
@@ -93,6 +104,11 @@ submit('unlock',async()=>{
   if(!$('transferGuide').hidden){
     $('transferStep').textContent='Хранилище Gobro открыто.'
     $('importCsv').focus()
+  }else if(saveSite){
+    $('newLogin').hidden=false
+    $('loginSite').value=saveSite
+    saveSite=''
+    $('loginUser').focus()
   }else $('findLogin').focus()
   vaultTimer=setTimeout(()=>{
     clearVault()
@@ -102,7 +118,16 @@ submit('unlock',async()=>{
 click('lockVault',async()=>{clearVault();await call('vaultLock');await showUnlock()})
 function updateLogins({items,report}){
   $('problem').textContent=$('findLogin').value=''
-  $('importResult').textContent=report?'Добавлено '+report.added+' · Дубликатов '+report.duplicate+' · Некорректных '+report.invalid:''
+  const lines=[]
+  if(report){
+    lines.push('Добавлено записей: '+report.added+'.')
+    if(report.duplicate)lines.push('Уже есть такой сайт и логин: '+report.duplicate+'. Старые пароли сохранены.')
+    if(report.empty)lines.push('Пустой пароль: '+report.empty+'.')
+    if(report.badUrl)lines.push('Нет допустимого адреса HTTP или HTTPS: '+report.badUrl+'.')
+    if(report.long)lines.push('Слишком длинные поля: '+report.long+'.')
+    if(!report.added&&!report.duplicate&&!report.invalid)lines.push('В файле есть только заголовки.')
+  }
+  $('importResult').textContent=lines.join('\n')
   vaultItems=items
   renderLogins()
 }
@@ -131,7 +156,9 @@ function removeButton(fn){
 function renderLogins(){
   const q=$('findLogin').value.toLowerCase(), list=$('logins')
   list.replaceChildren()
-  for(const item of vaultItems.filter(e=>(e.url+' '+e.username).toLowerCase().includes(q)).slice(0,100)){
+  const matches=vaultItems.filter(e=>(e.url+' '+e.username).toLowerCase().includes(q))
+  $('loginCount').textContent=q?'Найдено: '+matches.length:'Сохранённые пароли · '+matches.length
+  for(const item of matches.slice(0,100)){
     const row=toolRow(item.url,item.username||'Без логина')
     const reveal=toolButton('Показать',async()=>{
       if(row.querySelector('output'))return hide()
@@ -146,25 +173,39 @@ function renderLogins(){
     list.append(row)
   }
   if(!list.childElementCount)list.textContent=q?'Совпадений нет':'Нет паролей. Добавьте запись или выберите CSV из другого браузера.'
-  else if(list.childElementCount===100)list.append('Показаны первые 100 записей. Уточните поиск.')
+  else if(matches.length>100)list.append('Показаны первые 100 записей. Уточните поиск.')
 }
 $('findLogin').oninput=renderLogins
 for(const [id,form] of [['addLogin','newLogin'],['exportCsv','exportForm']]){
   click(id,()=>{
     const open=$(form).hidden
     for(const f of [$('newLogin'),$('exportForm')]){f.reset();f.hidden=true}
-    if(open){$(form).hidden=false;$(form).querySelector('input').focus()}
+    if(open){
+      $(form).hidden=false
+      if(form==='newLogin'&&/^https?:\/\//i.test(active.url))$('loginSite').value=new URL(active.url).origin
+      $(form).querySelector('input').focus()
+    }
   })
 }
+click('cancelLogin',()=>{$('newLogin').reset();$('newLogin').hidden=true;$('addLogin').focus()})
 submit('newLogin',async()=>{
-  const entry={url:$('loginSite').value,username:$('loginUser').value,password:$('loginPass').value}
+  const site=$('loginSite').value.trim()
+  const entry={url:site.includes('://')?site:'https://'+site,username:$('loginUser').value,password:$('loginPass').value}
   updateLogins(await call('vaultAdd',0,entry))
   $('newLogin').reset()
   $('newLogin').hidden=true
+  $('importResult').textContent='Пароль сохранён'
+  $('logins').scrollTop=$('logins').scrollHeight
 })
 click('importCsv',async()=>{
   const path=await call('pickCsv')
-  if(path)updateLogins(await call('vaultImport',0,path))
+  if(!path)return
+  $('importResult').textContent=''
+  const result=await call('vaultImport',0,path)
+  $('tools').dataset.mode='passwords'
+  $('transferGuide').hidden=true
+  $('heading').textContent='Менеджер паролей'
+  updateLogins(result)
 })
 submit('exportForm',async()=>{
   const master=$('exportMaster').value
