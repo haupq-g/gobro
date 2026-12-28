@@ -1287,10 +1287,10 @@ function drawMosaic(){
   pixels.imageSmoothingEnabled=true
 }
 const landscapes=new Map([
-  ['@dawn',['Янтарный рассвет','#302741','#ef8157','#ffe8a6','#9a4f55','#492e46','#191727']],
-  ['@polar',['Полярная ночь','#101334','#369eaa','#cefff3','#245374','#183355','#0c142a']],
-  ['@plum',['Сиреневые сумерки','#241b4f','#cc7bb3','#ffe8f7','#784486','#452961','#18132f']],
-  ['@ember',['Пепельные горы','#231c2a','#bb432c','#ffbe65','#742e31','#411e29','#150f1a']]
+  ['@dawn',['Amber Dawn','#302741','#ef8157','#ffe8a6','#9a4f55','#492e46','#191727']],
+  ['@polar',['Polar Night','#101334','#369eaa','#cefff3','#245374','#183355','#0c142a']],
+  ['@plum',['Lilac Twilight','#241b4f','#cc7bb3','#ffe8f7','#784486','#452961','#18132f']],
+  ['@ember',['Ashen Mountains','#231c2a','#bb432c','#ffbe65','#742e31','#411e29','#150f1a']]
 ])
 for(const [id,title] of pixelScenes)landscapes.set(id,[title])
 const scenery=document.createElement('canvas')
@@ -1619,7 +1619,7 @@ const heroTitles=new Map(Object.entries({
   life_stealer:'Lifestealer',doom_bringer:'Doom',obsidian_destroyer:'Outworld Destroyer',
   treant:'Treant Protector',keeper_of_the_light:'Keeper of the Light',wisp:'Io',
   centaur:'Centaur Warrunner',magnataur:'Magnus',shredder:'Timbersaw',
-  abyssal_underlord:'Underlord',bex:'Bex & Bogg'
+  abyssal_underlord:'Underlord',bex:'Bex & Bogg',sylph:'Dark Willow'
 }))
 function heroTitle(id){
   const base=id.replace(/_(persona1|carnival)$/,'')
@@ -1714,7 +1714,8 @@ function showGallery(heroes,reset=true){
   if(reset)search.value=''
   search.hidden=!heroes||!heroNames.length
   const query=heroKey(search.value)
-  const ids=heroes?heroNames.filter(id=>heroKey(id).includes(query)||heroKey(heroTitle(id)).includes(query)):Array.from(landscapes.keys())
+  const ids=heroes?heroNames.filter(id=>heroKey(id).includes(query)||
+    heroKey(heroTitle(id)).includes(query)||(id==='dark_willow'&&'sylph'.includes(query))):Array.from(landscapes.keys())
   gallery.replaceChildren()
   gallery.scrollTop=0
   if(!ids.length){
@@ -1791,6 +1792,9 @@ async function appearance(){
   const names=new Set(await call('portraits'))
   const saved=await portraitCache().then(cache=>cache.keys()).catch(()=>[])
   for(const key of saved)names.add(new URL(key.url).pathname.split('/').pop().slice(0,-5))
+  names.delete('armadillo')
+  if(names.has('dark_willow')&&names.has('sylph'))
+    names.delete(chosenHero()==='sylph'?'dark_willow':'sylph')
   heroNames=[...names].filter(id=>/^[a-z0-9_]{1,80}$/.test(id)).sort()
   $('showScenes').lastElementChild.textContent=landscapes.size
   $('showHeroes').lastElementChild.textContent=heroNames.length
