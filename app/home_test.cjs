@@ -29,7 +29,7 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
           case 'startup':return {options:{mode:'new'}}
           case 'nextTab':return ++next
           case 'private':case 'maximized':return false
-          case 'portraits':return []
+          case 'portraits':return ['nevermore','nevermore','antimage_persona1','furion','skeleton_king','sylph']
           case 'history':case 'frequent':return []
           default:return null
         }
@@ -84,8 +84,69 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert.deepEqual(await search.evaluate(()=>window.lastSearch),{engine:'Яндекс',input:'a & b'})
     await search.evaluate(()=>localStorage.removeItem('quickEngine'))
     await search.close()
-    await page.locator('#crest').click()
+    await context.setOffline(true)
+    const rune=page.locator('#crest'), arcade=page.locator('#arcade')
+    await rune.click()
     assert.equal(await page.locator('#crest').getAttribute('aria-pressed'),'true')
+    assert(await arcade.isHidden())
+    await page.waitForTimeout(500)
+    await rune.click({clickCount:4})
+    assert(await arcade.isHidden())
+    await rune.click()
+    await arcade.waitFor()
+    const score=arcade.locator('output'), cells=arcade.locator('.gameGrid button')
+    const reset=page.locator('#gameReset'), back=page.locator('#gameBack')
+    await arcade.getByText('Кликер').click()
+    await arcade.locator('.gameCoin').click({clickCount:10})
+    await arcade.getByText('Усилить клик').click()
+    await arcade.locator('.gameCoin').click()
+    assert.match(await score.innerText(),/Монеты • 2.*\+2/)
+    await reset.click()
+    assert.match(await score.innerText(),/Монеты • 0.*\+1/)
+    await back.click()
+    await arcade.getByText('Сапёр').click()
+    await cells.first().click({button:'right'})
+    assert.match(await score.innerText(),/9$/)
+    await cells.first().click({button:'right'})
+    await cells.nth(27).click()
+    assert.equal(await cells.nth(27).getAttribute('aria-label'),'Пусто')
+    await reset.click()
+    assert.equal(await arcade.locator('.revealed').count(),0)
+    await back.click()
+    // Two guaranteed rows, one from the swap and one from the refill.
+    await arcade.locator('.gameChoice').last().evaluate(button=>{
+      const original=Math.random
+      const tiles=Array.from({length:49},(_,i)=>(i%7+Math.floor(i/7))%5)
+      tiles[2]=tiles[8]=0
+      tiles.push(2,2,2,0,1,2)
+      Math.random=()=>{
+        const n=tiles.shift()
+        if(!tiles.length)Math.random=original
+        return n/5
+      }
+      button.click()
+    })
+    await cells.first().click()
+    await cells.nth(8).click()
+    assert.equal(await cells.nth(8).getAttribute('aria-pressed'),'true')
+    await cells.nth(8).click()
+    await cells.nth(1).click()
+    await cells.nth(8).click()
+    await arcade.getByText('Счёт • 60').waitFor()
+    await arcade.locator('.hit').first().waitFor({state:'hidden'})
+    assert.equal(await score.innerText(),'Счёт • 60')
+    await reset.click()
+    assert.equal(await score.innerText(),'Счёт • 0')
+    await page.keyboard.press('Escape')
+    await page.waitForFunction(()=>document.activeElement.id==='query')
+    await page.keyboard.type('offline')
+    assert.equal(await query.inputValue(),'offline')
+    await query.fill('')
+    await rune.click({clickCount:5})
+    await arcade.waitFor()
+    await page.evaluate(()=>window.receive(0,{key:'escape'}))
+    await page.waitForFunction(()=>document.activeElement.id==='query')
+    await context.setOffline(false)
     await page.evaluate(()=>window.receive(0,{key:'address'}))
     await page.waitForFunction(()=>document.activeElement.id==='query')
     await query.fill('soundcloud.com')
@@ -107,6 +168,20 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     const width=async()=> (await page.locator('#wordmark').boundingBox()).width
     const initial=await width()
     await page.locator('#custom').click()
+    await page.locator('#showHeroes').click()
+    const portraits=()=>page.evaluate(()=>Array.from(document.querySelectorAll('#gallery button'),tile=>[tile.dataset.id,tile.textContent]))
+    assert.equal((await portraits()).length,5)
+    for(const [term,id,title] of [
+      ['shadow fiend','nevermore','Shadow Fiend'],['Nevermore','nevermore','Shadow Fiend'],
+      ['Anti-Mage','antimage_persona1','Anti-Mage · Persona 1'],
+      ['antimage_persona1','antimage_persona1','Anti-Mage · Persona 1'],
+      ['Nature’s Prophet','furion',"Nature's Prophet"],['skeleton king','skeleton_king','Wraith King'],
+      ['sylph','sylph','Sylph']
+    ]){
+      await page.locator('#heroSearch').fill(term)
+      assert.deepEqual(await portraits(),[[id,title]])
+    }
+    await page.locator('#showScenes').click()
     await page.locator('#darkRight').check()
     assert(await page.evaluate(()=>pixels.getImageData(canvas.width-1,0,1,canvas.height).data
       .every((v,i)=>v===[9,10,12,255][i%4])),'The last column must match the dark background')

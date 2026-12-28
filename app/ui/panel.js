@@ -540,6 +540,7 @@ async function key(k){
   if(k==='private')return call('newPrivate')
   if(privateMode&&['history','bookmark'].includes(k))return say('В приватном окне библиотека отключена')
   if(k==='escape'){
+    if($('arcade').open)return $('arcade').close()
     if(engineMenu.matches(':popover-open'))return engineMenu.hidePopover()
     if(sheet.open)return dismiss()
     if(video||full)return fullscreen(false,false)
@@ -1610,6 +1611,23 @@ submit('shortcut',async()=>{
 
 const gallery=$('gallery'),showBackground=$('appearance').querySelector('[value=background]')
 let heroNames=[],galleryTimer
+// Exceptions to title case from https://www.dota2.com/datafeed/herolist?language=english
+const heroTitles=new Map(Object.entries({
+  antimage:'Anti-Mage',nevermore:'Shadow Fiend',vengefulspirit:'Vengeful Spirit',
+  windrunner:'Windranger',zuus:'Zeus',necrolyte:'Necrophos',queenofpain:'Queen of Pain',
+  skeleton_king:'Wraith King',rattletrap:'Clockwerk',furion:"Nature's Prophet",
+  life_stealer:'Lifestealer',doom_bringer:'Doom',obsidian_destroyer:'Outworld Destroyer',
+  treant:'Treant Protector',keeper_of_the_light:'Keeper of the Light',wisp:'Io',
+  centaur:'Centaur Warrunner',magnataur:'Magnus',shredder:'Timbersaw',
+  abyssal_underlord:'Underlord',bex:'Bex & Bogg'
+}))
+function heroTitle(id){
+  const base=id.replace(/_(persona1|carnival)$/,'')
+  const title=heroTitles.get(base)??base.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase())
+  if(id===base)return title
+  return title+(id.endsWith('_persona1')?' · Persona 1':' · Carnival')
+}
+const heroKey=text=>text.toLowerCase().replace(/[\s_’'&·-]/g,'')
 const visiblePreviews=new Map()
 function releaseTile(tile){
   const media=visiblePreviews.get(tile)
@@ -1695,8 +1713,8 @@ function showGallery(heroes,reset=true){
   const search=$('heroSearch')
   if(reset)search.value=''
   search.hidden=!heroes||!heroNames.length
-  const query=search.value.trim().toLowerCase().replaceAll(' ','_')
-  const ids=heroes?heroNames.filter(id=>id.includes(query)):Array.from(landscapes.keys())
+  const query=heroKey(search.value)
+  const ids=heroes?heroNames.filter(id=>heroKey(id).includes(query)||heroKey(heroTitle(id)).includes(query)):Array.from(landscapes.keys())
   gallery.replaceChildren()
   gallery.scrollTop=0
   if(!ids.length){
@@ -1706,7 +1724,7 @@ function showGallery(heroes,reset=true){
     return
   }
   for(const id of ids){
-    const title=heroes?id.replaceAll('_',' ').replace(/\b[a-z]/g,c=>c.toUpperCase()):landscapes.get(id)[0]
+    const title=heroes?heroTitle(id):landscapes.get(id)[0]
     const tile=document.createElement('button')
     tile.type='button'
     tile.title=title

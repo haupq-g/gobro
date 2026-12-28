@@ -3,6 +3,7 @@
 <meta name="referrer" content="no-referrer">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="search.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
+<link rel="stylesheet" href="arcade.css"><script defer src="arcade.js"></script>
 </head><body>
 <header>
 <div class="row top"><canvas id="tabPortrait" aria-hidden="true"></canvas><strong id="incognito" hidden>Приватно</strong><div id="tabs" role="tablist" aria-label="Вкладки"></div><button id="plus" title="Новая вкладка (Ctrl+T)">＋</button>
@@ -195,5 +196,10 @@
 <button id="updateLater" type="button" aria-label="Напомнить при следующем запуске" title="Позже">×</button>
 </aside>
 <div id="suggestions" role="listbox" aria-label="Подсказки поиска"></div>
+<dialog id="arcade" aria-labelledby="gameTitle">
+  <div class="gameBar"><h2 id="gameTitle"></h2><button id="gameClose" aria-label="Закрыть игры" title="Esc">×</button></div>
+  <div id="gameView"></div>
+  <div id="gameControls"><button id="gameBack">В меню</button><button id="gameReset">Заново</button></div>
+</dialog>
 </body></html>
 

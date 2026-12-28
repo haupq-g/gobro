@@ -1,0 +1,24 @@
+#arcade{width:min(410px,94vw);padding:20px;background:#19191b;color:#f2ede1;border:1px solid var(--edge);border-radius:8px;user-select:none}
+#arcade::backdrop{background:#070708bb}
+#arcade .gameBar,#gameControls{display:flex;align-items:center;justify-content:space-between}
+#arcade h2{font-size:21px}
+#arcade button{background:#303034;height:40px;padding:0 15px;font-weight:700}
+#arcade button:hover:enabled{background:#404046}
+#arcade button:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
+#arcade #gameClose{font-size:24px;padding:0;width:36px;height:36px;background:none;color:#ccc}
+#gameView{display:grid;gap:12px;margin-top:16px;text-align:center}
+#gameView output{color:#ffda99;font-weight:800;font-size:16px;white-space:pre-wrap}
+#gameView small{display:block;color:#c3c3ca;font-size:13px;font-weight:500;line-height:1.55}
+#arcade canvas{image-rendering:pixelated;width:65%;pointer-events:none}
+#arcade .gameChoice{display:flex;align-items:center;gap:20px;padding:18px;height:auto;text-align:left;font-size:17px}
+#arcade .gameChoice canvas{width:40px}
+#arcade .gameCoin{height:clamp(130px,32vh,220px);background:#121214}
+#arcade .gameCoin canvas{width:min(112px,70%)}
+#arcade .gameCoin:active canvas{transform:translateY(4px) scale(.93)}
+#arcade .gameGrid{display:grid;gap:3px;width:min(100%,52vh);margin:auto}
+#arcade .gameGrid button{min-width:0;padding:0;height:auto;aspect-ratio:1;display:grid;place-items:center;box-shadow:inset 0 -3px #0003}
+#arcade button.revealed{background:#111113;color:#9be2fc;box-shadow:none}
+#arcade button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #69d7ff;background:#213845}
+#arcade button.hit{background:#785529;box-shadow:inset 0 0 0 2px #ffda99}
+#gameControls{border-top:1px solid #38383c;margin-top:16px;padding-top:16px}
+#gameControls button{width:48%}
