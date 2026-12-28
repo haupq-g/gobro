@@ -10,7 +10,7 @@ def search():
  s.wait("sheet.open")
  s.click('webHints')
  s.js("$('query').value='пог';$('query').oninput();true")
- s.wait("Array.from($('suggestions').options).some(o=>o.value==='погода')")
+ s.wait("Array.from($('suggestions').children).some(o=>o.value==='погода')")
  s.click('hints')
  s.click('applyHero')
  s.wait('!sheet.open')

@@ -4,7 +4,7 @@ use serde::{Deserialize,Serialize};
 use serde_json::{Value,json};
 use std::{collections::HashSet,fs,io::{Read,Write},path::Path,sync::Mutex,time::{Duration,Instant}};
 use windows::{core::PCWSTR,Win32::{Foundation::{HLOCAL,LocalFree},Security::Cryptography::*}};
-use zeroize::{ZeroizeOnDrop,Zeroizing};
+use zeroize::{Zeroize,ZeroizeOnDrop,Zeroizing};
 
 const LIMIT:usize=16*1024*1024;
 const TTL:Duration=Duration::from_secs(120);
@@ -42,12 +42,13 @@ fn dpapi(bytes:&[u8],protect:bool)->Result<Vec<u8>>{
             CryptUnprotectData(&input,None,None,None,None,CRYPTPROTECT_UI_FORBIDDEN,&mut out)
         }.map_err(|_|INVALID)?;
         let result=std::slice::from_raw_parts(out.pbData,out.cbData as usize).to_vec();
+        std::slice::from_raw_parts_mut(out.pbData,out.cbData as usize).zeroize();
         let _=LocalFree(Some(HLOCAL(out.pbData.cast())));
         Ok(result)
     }
 }
 
-// DPAPI wraps version, Argon2id salt, fresh GCM nonce and authenticated ciphertext.
+// GB01 used an Argon2 salt. GB02 stores a random key inside the Windows user DPAPI envelope.
 fn save(path:&Path,salt:&[u8],key:&Key,entries:&[Entry])->Result<()>{
     let plain=Zeroizing::new(serde_json::to_vec(entries)?);
     if plain.len()>LIMIT{return Err("Хранилище превышает 16 МБ".into())}
@@ -55,7 +56,9 @@ fn save(path:&Path,salt:&[u8],key:&Key,entries:&[Entry])->Result<()>{
     OsRng.try_fill_bytes(&mut nonce).map_err(|_|"Ошибка генерации ключа")?;
     let encrypted=Aes256Gcm::new((&**key).into()).encrypt(Nonce::from_slice(&nonce),plain.as_slice())
         .map_err(|_|"Не удалось зашифровать данные")?;
-    let sealed=dpapi(&[b"GB01".as_slice(),salt,&nonce,&encrypted].concat(),true)?;
+    let header=if salt.is_empty(){(b"GB02",key.as_slice())}else{(b"GB01",salt)};
+    let envelope=Zeroizing::new([header.0.as_slice(),header.1,&nonce,&encrypted].concat());
+    let sealed=dpapi(&envelope,true)?;
     let tmp=path.with_extension(format!("{}.tmp",OsRng.next_u64()));
     let mut file=fs::File::create_new(&tmp)?;
     let result=(||{
@@ -69,17 +72,18 @@ fn save(path:&Path,salt:&[u8],key:&Key,entries:&[Entry])->Result<()>{
     Ok(())
 }
 
-fn read(path:&Path)->Result<Vec<u8>>{
+fn read(path:&Path)->Result<Zeroizing<Vec<u8>>>{
     let mut sealed=Vec::new();
     fs::File::open(path)?.take(LIMIT as u64+4097).read_to_end(&mut sealed)?;
     if sealed.len()>LIMIT+4096{return Err(INVALID.into())}
-    let bytes=dpapi(&sealed,false)?;
-    if bytes.len()<48||!bytes.starts_with(b"GB01"){return Err(INVALID.into())}
+    let bytes=Zeroizing::new(dpapi(&sealed,false)?);
+    if !(bytes.len()>=48&&bytes.starts_with(b"GB01")||bytes.len()>=64&&bytes.starts_with(b"GB02")){return Err(INVALID.into())}
     Ok(bytes)
 }
 fn decrypt(bytes:&[u8],key:&Key)->Result<Vec<Entry>>{
+    let start=if bytes.starts_with(b"GB01"){20}else{36};
     let plain=Zeroizing::new(Aes256Gcm::new((&**key).into())
-        .decrypt(Nonce::from_slice(&bytes[20..32]),&bytes[32..]).map_err(|_|INVALID)?);
+        .decrypt(Nonce::from_slice(&bytes[start..start+12]),&bytes[start+12..]).map_err(|_|INVALID)?);
     Ok(serde_json::from_slice(&plain).map_err(|_|INVALID)?)
 }
 
@@ -150,20 +154,27 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
     });
     let mut report=Value::Null;
     let mut entries;
-    if matches!(action,"vaultCreate"|"vaultOpen"){
-        let key;
-        if action=="vaultCreate"{
-            if master.chars().count()<12{return Err("Введите не менее 12 символов".into())}
-            if path.try_exists()?{return Err("Хранилище уже существует".into())}
-            let mut salt=[0;16];
-            OsRng.try_fill_bytes(&mut salt).map_err(|_|"Ошибка генерации ключа")?;
-            key=derive(&master,&salt)?;
-            entries=vec![];
-            save(&path,&salt,&key,&entries)?;
-        }else{
+    if action=="vaultOpen"{
+        let mut key=Zeroizing::new([0u8;32]);
+        let mut migrate=false;
+        if path.try_exists()?{
             let bytes=read(&path)?;
-            key=derive(&master,&bytes[4..20])?;
-            entries=decrypt(&bytes,&key)?;
+            if bytes.starts_with(b"GB01"){
+                if master.is_empty(){return Ok(json!({"legacy":true}))}
+                entries=decrypt(&bytes,&derive(&master,&bytes[4..20])?)?;
+                migrate=true;
+            }else{
+                key.copy_from_slice(&bytes[4..36]);
+                entries=decrypt(&bytes,&key)?;
+            }
+        }else{
+            if !master.is_empty(){return Err(INVALID.into())}
+            entries=vec![];
+            migrate=true;
+        }
+        if migrate{
+            OsRng.try_fill_bytes(&mut *key).map_err(|_|"Ошибка генерации ключа")?;
+            save(&path,&[],&key,&entries)?;
         }
         let until=Instant::now()+TTL;
         *session=Some(Session{owner:owner.to_owned(),key,until});
@@ -175,7 +186,7 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
         let s=session.as_ref().filter(|s|s.owner==owner&&Instant::now()<s.until)
             .ok_or("Хранилище заблокировано. Откройте его снова")?;
         let bytes=read(&path)?;
-        let salt=&bytes[4..20];
+
         entries=decrypt(&bytes,&s.key)?;
         match action{
             "vaultAdd"=>{
@@ -199,15 +210,15 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
                 report=import(file,&mut entries)?;
             }
             "vaultExport"=>{
-                let verified=decrypt(&bytes,&derive(&master,salt)?)?;
+
                 let folder=value["folder"].as_str().ok_or("Выберите папку")?;
                 let target=downloads::destination(folder,"gobro-passwords.csv","csv",dir)?;
-                export(&target,&verified)?;
+                export(&target,&entries)?;
                 return Ok(Value::Null)
             }
             _=>return Err("Неизвестная команда".into())
         }
-        save(&path,salt,&s.key,&entries)?;
+        save(&path,&[],&s.key,&entries)?;
     }
     Ok(json!({"items":entries.iter().map(|e|json!({"url":e.url,"username":e.username})).collect::<Vec<_>>(),"report":report}))
 }
@@ -244,6 +255,19 @@ mod tests{
         entries.clear();
         import(fs::File::open(&csv).unwrap(),&mut entries).unwrap();
         assert_eq!(entries[0].password,"fake,\nsecret");
+        let legacy=dir.join("passwords.gobro");
+        let old=derive("migration test",&salt).unwrap();
+        save(&legacy,&salt,&old,&decoded).unwrap();
+        let open=|value|command(&dir,"test","vaultOpen",value);
+        assert_eq!(open(Value::Null).unwrap()["legacy"],true);
+        let before=fs::read(&legacy).unwrap();
+        assert!(open(json!({"master":"wrong"})).is_err());
+        assert_eq!(before,fs::read(&legacy).unwrap());
+        open(json!({"master":"migration test"})).unwrap();
+        lock("test");
+        assert_eq!(open(Value::Null).unwrap()["items"][0]["url"],decoded[0].url);
+        assert_eq!(command(&dir,"test","vaultShow",json!({"url":decoded[0].url,"username":decoded[0].username})).unwrap(),decoded[0].password);
+        lock("test");
         fs::remove_dir_all(dir).unwrap();
     }
 }

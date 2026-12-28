@@ -534,3 +534,16 @@ svg.glyph{
 #tools #logins .toolRow button:last-of-type{color:#ffb6a9;background:transparent}
 #tools #logins .toolRow button:last-of-type:hover{background:#ff71601a}
 #tools #importResult:empty{display:none}
+#suggestions:empty{display:none}
+#suggestions{position:fixed;z-index:7;background:#1a191b;color:#f5ead7;padding:5px;border:2px solid #554d45;
+  box-shadow:inset 0 0 0 2px #242124,0 5px #100f12;overflow:auto;scrollbar-width:thin;scrollbar-color:#776553 #1a191b;
+  clip-path:polygon(0 6px,6px 6px,6px 0,calc(100% - 6px) 0,calc(100% - 6px) 6px,100% 6px,100% calc(100% - 6px),calc(100% - 6px) calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,6px calc(100% - 6px),0 calc(100% - 6px))}
+#suggestions button{display:flex;width:100%;height:39px;align-items:center;gap:12px;padding:0 12px;border-radius:0;text-align:left;font:15px Consolas,monospace}
+#suggestions :is(span,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#suggestions small{color:#c3b39f;font-size:12px;max-width:42%;margin-left:auto}
+#suggestions button:is(:hover,[aria-selected=true]){background:#39312b;box-shadow:inset 3px 0 #f7c778;color:#ffdf9c}
+#suggestions button::before{content:'';flex:none;width:16px;height:16px;background:#dcb987;
+ clip-path:polygon(25% 0,62.5% 0,62.5% 12.5%,75% 12.5%,75% 62.5%,87.5% 62.5%,87.5% 75%,100% 75%,100% 100%,75% 100%,75% 87.5%,62.5% 87.5%,62.5% 75%,12.5% 75%,12.5% 62.5%,0 62.5%,0 12.5%,12.5% 12.5%,12.5% 0,25% 0,25% 25%,25% 50%,50% 50%,50% 25%,25% 25%)}
+#suggestions [data-kind=layout]::before{background:#a6d9bb;clip-path:polygon(0 38%,38% 38%,38% 0,62% 0,62% 38%,100% 38%,100% 62%,62% 62%,62% 100%,38% 100%,38% 62%,0 62%)}
+#suggestions [data-kind=history]::before{background:#9fc3ec;clip-path:polygon(0 0,100% 0,100% 100%,75% 100%,75% 75%,25% 75%,25% 100%,0 100%)}
+@media(prefers-reduced-motion:no-preference){#suggestions:not(:empty){animation:tile-in .14s ease-out}}

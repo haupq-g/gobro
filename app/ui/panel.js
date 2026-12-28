@@ -200,8 +200,7 @@ async function choose(t,focus=true){
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
   if(video&&t!==active)await fullscreen(full,false)
-  ++suggestion
-  $('suggestions').replaceChildren()
+  closeHints()
   active=t
   for(const tab of tabs){
     tab.node.classList.toggle('active',tab===t)
@@ -421,6 +420,7 @@ async function closeTab(t,moved=false){
   if(!moved&&t.url)await call('close',t.id)
 }
 async function navigate(input,engine){
+  closeHints()
   const url=engine?await call('quickSearch',0,{engine,input}):await call('resolve',0,input)
   if(window.gobroCall)return chrome.tabs.update(active.id,{url})
   const t=active
@@ -578,8 +578,7 @@ window.receive=(id,event)=>run(async()=>{
   if(event.reset){
     if(!tabs.length)return
     if(event.reset==='history'){
-      ++suggestion
-      $('suggestions').replaceChildren()
+      closeHints()
       if(sheet.open&&section==='history'&&!$('library').hidden)await refresh()
     }else{
       settings=await call('load')
@@ -1753,9 +1752,7 @@ hints.onchange=webHints.onchange=()=>{
   webHints.disabled=!hints.checked
   if(!hints.checked)webHints.checked=false
   localStorage.setItem('webHints',webHints.checked?'on':'off')
-  ++suggestion
-  clearTimeout(hintTimer)
-  $('suggestions').replaceChildren()
+  closeHints()
 }
 async function appearance(){
   hints.checked=localStorage.getItem('hints')!=='off'
@@ -1888,18 +1885,96 @@ async function checkUpdate(){
 let section, items=[], editingItem, removing, suggestion=0
 let hintTimer
 const commonSearches='погода сегодня|погода завтра|погода на неделю|погода в москве|переводчик|переводчик с английского|курс доллара|курс евро|карта мира|карты онлайн|калькулятор|календарь|новости сегодня|новости спорта|как дела|как сделать скриншот|как скачать видео|как обновить браузер|как установить игру|привет мир|музыка онлайн|фильмы онлайн|яндекс карты|яндекс музыка|ютуб|вконтакте|госуслуги|почта россии|google translate|google maps|youtube|youtube music|github|steam|steam community|discord|twitch|minecraft|dota 2|gobro github'.split('|')
+const hintList=$('suggestions')
+let hintHeight=0,selectedHint=-1
+function reserveHints(height){
+  if(height===hintHeight)return
+  hintHeight=height
+  if(!window.gobroCall)call('hintHeight',height).catch(()=>{})
+}
+function closeHints(){
+  ++suggestion
+  clearTimeout(hintTimer)
+  hintList.replaceChildren()
+  selectedHint=-1
+  for(const field of [address,$('query')]){
+    field.setAttribute('aria-expanded','false')
+    field.removeAttribute('aria-activedescendant')
+  }
+  reserveHints(0)
+}
+function positionHints(){
+  if(!hintList.childElementCount)return reserveHints(0)
+  const field=omnibox(),bar=field===address
+  const r=$(bar?'bar':'field').getBoundingClientRect()
+  const top=Math.round(r.bottom)+5
+  hintList.style.cssText='left:'+r.left+'px;top:'+top+'px;width:'+r.width+'px;max-height:'+Math.min(342,innerHeight-top-12)+'px'
+  field.setAttribute('aria-expanded','true')
+  reserveHints(bar&&active.url?Math.ceil(top+hintList.offsetHeight-88+5):0)
+}
+function chooseHint(row){
+  const field=omnibox()
+  field.value=row.value
+  closeHints()
+  field.form.requestSubmit()
+}
+for(const field of [address,$('query')]){
+  field.addEventListener('blur',closeHints)
+  field.addEventListener('keydown',e=>{
+    if(e.isComposing||!hintList.childElementCount)return
+    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();return closeHints()}
+    if(e.key==='Enter'&&selectedHint>=0){
+      e.preventDefault()
+      return chooseHint(hintList.children[selectedHint])
+    }
+    if(!['ArrowDown','ArrowUp'].includes(e.key))return
+    e.preventDefault()
+    const rows=hintList.children
+    rows[selectedHint]?.setAttribute('aria-selected','false')
+    selectedHint=e.key==='ArrowDown'?(selectedHint+1)%rows.length:selectedHint<=0?rows.length-1:selectedHint-1
+    const row=rows[selectedHint]
+    row.setAttribute('aria-selected','true')
+    field.setAttribute('aria-activedescendant',row.id)
+    row.scrollIntoView({block:'nearest'})
+  })
+}
+window.addEventListener('resize',positionHints)
+window.addEventListener('blur',closeHints)
+hintList.onmousedown=e=>e.preventDefault()
 async function suggest(){
   clearTimeout(hintTimer)
   const rev=++suggestion,raw=omnibox().value.trim(),query=correctLayout(raw)
   const list=$('suggestions')
   list.replaceChildren()
-  if(privateMode||!query||localStorage.getItem('hints')==='off')return
+  selectedHint=-1
+  omnibox().removeAttribute('aria-activedescendant')
+  omnibox().setAttribute('aria-expanded','false')
+  if(privateMode||!query||localStorage.getItem('hints')==='off')return closeHints()
+  requestAnimationFrame(positionHints)
   const valid=()=>rev===suggestion&&raw===omnibox().value.trim()
   const seen=new Set([raw])
   function add(value,label=''){
     if(seen.has(value)||list.children.length>=9)return
     seen.add(value)
-    list.append(new Option(label,value))
+    const row=document.createElement('button')
+    row.type='button'
+    row.tabIndex=-1
+    row.id='hint-'+list.children.length
+    row.setAttribute('role','option')
+    row.value=value
+    row.title=label||value
+    row.dataset.kind=label==='Русская раскладка'?'layout':/^https?:/.test(value)?'history':'search'
+    const text=document.createElement('span')
+    text.textContent=value
+    row.append(text)
+    if(label){
+      const detail=document.createElement('small')
+      detail.textContent=label
+      row.append(detail)
+    }
+    row.onclick=()=>chooseHint(row)
+    list.append(row)
+    positionHints()
   }
   add(query,'Русская раскладка')
   const prefix=query.toLowerCase()
@@ -1996,8 +2071,7 @@ function refresh(){return library(section,$('filter').value)}
 click('confirmNo',refresh)
 click('confirmYes',async()=>{
   await call(section==='history'?'forget':'delete',removing.id)
-  ++suggestion
-  $('suggestions').replaceChildren()
+  closeHints()
   await refresh()
 })
 click('addFolder',()=>editItem('folder'))

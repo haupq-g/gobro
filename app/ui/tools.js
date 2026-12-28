@@ -62,8 +62,8 @@ click('saveSiteLogin',async()=>{
   if(privateMode||!/^https?:\/\//i.test(active.url))return
   const site=new URL(active.url).origin
   await openPane('passwords')
-  saveSite=site
-  $('vaultTitle').textContent='Сохранить пароль · '+site
+  if($('unlock').hidden)showSaveForm(site)
+  else saveSite=site
 })
 click('openAddons',()=>openPane('addons'))
 function storeId(url){
@@ -80,24 +80,26 @@ click('openChat',()=>openService('https://search.brave.com/ask'))
 click('addonStore',()=>openService('https://chromewebstore.google.com/category/extensions'))
 for(const tab of paneButtons)tab.onclick=()=>run(()=>selectPane(tab.dataset.pane))
 
+function showSaveForm(site){
+  $('newLogin').hidden=false
+  $('loginSite').value=site
+  $('loginUser').focus()
+}
 async function showUnlock(){
   clearVault()
-  const exists=await call('vaultStatus')
-  $('transferStep').textContent=exists?'Введите мастер-пароль Gobro.':'Придумайте мастер-пароль Gobro и повторите его. Он защитит перенесённые пароли.'
-  $('vaultTitle').textContent=exists?'Открыть хранилище':'Создать хранилище паролей'
-  $('repeatLabel').hidden=exists
-  $('repeatMaster').required=!exists
-  $('master').placeholder=exists?'':'Не менее 12 символов'
-  $('master').minLength=exists?1:12
-  $('unlockButton').textContent=exists?'Открыть':'Создать хранилище'
+  const result=await call('vaultOpen')
+  if(!result.legacy)return showPasswords(result)
+  $('transferStep').textContent='Подключите прежнее хранилище Gobro.'
   $('unlock').hidden=false
   $('master').focus()
 }
 submit('unlock',async()=>{
-  const master=$('master').value, exists=$('repeatLabel').hidden
-  if(!exists&&master!==$('repeatMaster').value)throw 'Пароли не совпадают'
+  const master=$('master').value
   $('unlock').reset()
-  const result=await call(exists?'vaultOpen':'vaultCreate',0,{master})
+  const result=await call('vaultOpen',0,{master})
+  if(!result.legacy)showPasswords(result)
+})
+function showPasswords(result){
   $('unlock').hidden=true
   $('unlocked').hidden=false
   updateLogins(result)
@@ -105,17 +107,12 @@ submit('unlock',async()=>{
     $('transferStep').textContent='Хранилище Gobro открыто.'
     $('importCsv').focus()
   }else if(saveSite){
-    $('newLogin').hidden=false
-    $('loginSite').value=saveSite
+    showSaveForm(saveSite)
     saveSite=''
-    $('loginUser').focus()
   }else $('findLogin').focus()
-  vaultTimer=setTimeout(()=>{
-    clearVault()
-    run(showUnlock)
-  },120000)
-})
-click('lockVault',async()=>{clearVault();await call('vaultLock');await showUnlock()})
+  vaultTimer=setTimeout(()=>run(()=>dismiss()),120000)
+}
+click('lockVault',()=>dismiss())
 function updateLogins({items,report}){
   $('problem').textContent=$('findLogin').value=''
   const lines=[]
@@ -208,11 +205,10 @@ click('importCsv',async()=>{
   updateLogins(result)
 })
 submit('exportForm',async()=>{
-  const master=$('exportMaster').value
   $('exportForm').reset()
   const folder=await call('browse')
   if(!folder)return
-  await call('vaultExport',0,{master,folder})
+  await call('vaultExport',0,{folder})
   $('exportForm').hidden=true
   $('problem').textContent=''
   $('importResult').textContent='Файл gobro-passwords.csv сохранён. Удалите его после переноса.'

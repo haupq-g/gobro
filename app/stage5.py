@@ -101,8 +101,8 @@ def library():
         js("$('confirmYes').click()")
         wait("!$('library').hidden&&document.querySelectorAll('.entry').length===1")
         run("await dismiss();address.value='alpha';await suggest()")
-        wait("$('suggestions').options.length===1")
-        assert js("$('suggestions').options[0].value").endswith('/alpha')
+        wait("$('suggestions').children.length===1")
+        assert js("$('suggestions').children[0].value").endswith('/alpha')
         run("""await library('book')
         const put=(kind,title,parent=null,url=active.url,id=0)=>call('put',id,{kind,title,parent,url})
         await put('folder','Раздел')
@@ -130,8 +130,8 @@ def library():
     try:
         seen=len(c.Local.seen)
         run("address.value='alpha';await suggest()")
-        wait("$('suggestions').options.length===1")
-        assert js("$('suggestions').options[0].value").endswith('/alpha')
+        wait("$('suggestions').children.length===1")
+        assert js("$('suggestions').children[0].value").endswith('/alpha')
         assert len(c.Local.seen)==seen
         run("await library('read','СТАТЬЯ')")
         wait("$('entries').innerText.includes('Прочитано')")

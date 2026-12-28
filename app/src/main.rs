@@ -21,7 +21,7 @@ static NEXT_TAB:AtomicU32=AtomicU32::new(1);
 static SPARE:AtomicU32=AtomicU32::new(0);
 static NEXT_WINDOW:AtomicU32=AtomicU32::new(1);
 #[derive(Default)]
-struct WindowState { active:u32, video:bool, prepared:bool }
+struct WindowState { active:u32, hints:u32, video:bool, prepared:bool }
 thread_local! {
     static WINDOWS:std::cell::RefCell<std::collections::HashMap<String,WindowState>>=Default::default();
 }
@@ -56,7 +56,7 @@ fn layout(w:&tauri::Window,size:PhysicalSize<u32>)->tauri::Result<()>{
     }
     let id=state(&w,|s|s.active);
     if id!=0&&let Some(v)=w.get_webview(&format!("site{id}")){
-        let y=if state(w,|s|s.video){0}else{(88.*w.scale_factor()?).round() as u32};
+        let y=if state(w,|s|s.video){0}else{((88.+state(w,|s|s.hints) as f64)*w.scale_factor()?).round() as u32};
         let edge=if y==0||w.is_maximized()?||w.is_fullscreen()?{0}else{(5.*w.scale_factor()?).round() as u32};
         v.set_bounds(tauri::Rect{
             position:PhysicalPosition::new(edge as i32,y as i32).into(),
@@ -273,6 +273,10 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 if value!=false{v.set_focus()?}
             }else if value!=false{panel.set_focus()?}
         }
+        "hintHeight"=>{
+            state(&w,|s|s.hints=id.min(420));
+            layout(&w,w.inner_size()?)?;
+        }
         "overlay"=>{
             if let Some(v)=app.get_webview(&format!("site{}",state(&w,|s|s.active))){v.hide()?}
             panel.set_focus()?
@@ -436,6 +440,26 @@ fn completions(query:&str)->Result<Value>{
         .take(5).collect::<Vec<_>>();
     Ok(json!(rows))
 }
+fn confirm_secret(webview:&Webview,export:bool)->Result<()>{
+    use windows::Security::Credentials::UI::{UserConsentVerifier as Hello,UserConsentVerifierAvailability as Status,UserConsentVerificationResult};
+    use windows::Win32::System::WinRT::{IUserConsentVerifierInterop,RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED};
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_YESNO,MB_DEFBUTTON2,MB_ICONWARNING,IDYES};
+    let hwnd=webview.window().hwnd()?;
+    let message=HSTRING::from(if export{"Экспортировать все пароли Gobro в незашифрованный CSV?"}else{"Показать пароль в Gobro?"});
+    unsafe{RoInitialize(RO_INIT_MULTITHREADED)?}
+    struct Apartment;
+    impl Drop for Apartment{fn drop(&mut self){unsafe{RoUninitialize()}}}
+    let _apartment=Apartment;
+    let status=Hello::CheckAvailabilityAsync()?.join()?;
+    if status==Status::Available{
+        let verifier=windows::core::factory::<Hello,IUserConsentVerifierInterop>()?;
+        let request:windows_future::IAsyncOperation<UserConsentVerificationResult>=unsafe{verifier.RequestVerificationForWindowAsync(hwnd,&message)?};
+        if request.join()?==UserConsentVerificationResult::Verified{return Ok(())}
+    }else if status==Status::NotConfiguredForUser||status==Status::DeviceNotPresent{
+        if unsafe{MessageBoxW(Some(hwnd),&message,&HSTRING::from("Gobro · Windows Hello не настроен"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)}==IDYES{return Ok(())}
+    }
+    Err("Действие не подтверждено. Проверьте Windows Hello.".into())
+}
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
     if action=="complete"{
@@ -452,6 +476,9 @@ async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result:
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(move||{
             let dir=webview.state::<PathBuf>();
+            if matches!(action.as_str(),"vaultShow"|"vaultExport"){
+                confirm_secret(&webview,action=="vaultExport").map_err(|e|e.to_string())?;
+            }
             let result=if action.starts_with("vault"){vault::command(&dir,webview.label(),&action,value)}
                 else{extensions::command(&webview,&action,value)};
             result.map_err(|e|e.to_string())
