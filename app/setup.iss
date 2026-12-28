@@ -1,11 +1,11 @@
 [Setup]
 AppName=Gobro
-AppVersion=0.1.31
+AppVersion=0.1.32
 DefaultDirName={localappdata}\Programs\Gobro
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..
-OutputBaseFilename=Gobro-Setup-0.1.31
+OutputBaseFilename=Gobro-Setup-0.1.32
 SetupIconFile=icons\icon.ico
 UninstallDisplayIcon={app}\gobro.exe
 Compression=none

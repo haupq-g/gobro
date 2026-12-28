@@ -91,9 +91,15 @@ Object.assign(icons,{
 for(const action of ['previousTrack','toggleTrack','nextTrack']){
   const control=$(action)
   icon(control,action==='toggleTrack'?'pause':action)
-  control.onclick=()=>run(()=>call('media',music.id,action))
+  control.onclick=()=>{
+    const tab=music
+    if(tab)run(()=>tabs.includes(tab)&&call('media',tab.id,action))
+  }
 }
-$('musicSource').onclick=()=>run(()=>choose(music))
+$('musicSource').onclick=()=>{
+  const tab=music
+  if(tab)run(()=>tabs.includes(tab)&&tab!==active&&choose(tab))
+}
 function updatePlayer(){
   if(!music||!tabs.includes(music)||music.muted||!music.url||music.error)music=null
   if(!music?.playing)music=tabs.find(t=>t.playing&&!t.muted&&t.url&&!t.error)||music
@@ -141,6 +147,7 @@ function draw(t){
   t.icon.className=t.busy?'busy':''
   updatePlayer()
   if(t!==active)return
+  loginHint()
   $('home').hidden=!!t.url
   syncPortrait()
   $('error').hidden=!t.error
@@ -1859,14 +1866,21 @@ run(async()=>{
   await create()
   await startup()
   if(!privateMode){
-    setTimeout(checkUpdate,4000)
-    setInterval(checkUpdate,6*60*60*1000)
+    loadLoginHints()
+    setTimeout(checkUpdate,3000)
+    setInterval(checkUpdate,75000)
+    window.addEventListener('focus',checkUpdate)
+    window.addEventListener('online',checkUpdate)
   }
 })
 
-let dismissedVersion
+let dismissedVersion,checkingUpdate=false,lastCheck=0
 async function checkUpdate(){
+  if(privateMode||checkingUpdate||Date.now()-lastCheck<10000)return
+  checkingUpdate=true
+  lastCheck=Date.now()
   const release=await call('checkUpdate').catch(()=>null)
+  checkingUpdate=false
   if(!release||release.version===dismissedVersion)return
   const banner=$('updateBanner')
   $('updateTitle').textContent=(release.preview?'Предварительная версия':'Доступно обновление')+' Gobro '+release.version
@@ -1877,6 +1891,7 @@ async function checkUpdate(){
   $('updateGet').onclick=()=>run(async()=>{
     await create()
     await navigate(release.url)
+    dismissedVersion=release.version
     banner.hidden=true
   })
   banner.hidden=false

@@ -288,6 +288,14 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             if let Ok(v)=view(){v.close()?}
         }
         "permission"=>native::answer(id,value["token"].as_u64().ok_or("Запрос истёк")?,value["allow"]==true)?,
+        "fillLogin" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
+            let target=view()?;
+            let origin=target.url()?;
+            if origin.scheme()!="https"||!data::allowed(&origin)||value["origin"]!=origin.origin().ascii_serialization(){
+                return Err("Для заполнения откройте исходный сайт по HTTPS".into())
+            }
+            target.eval(format!("({})({})",include_str!("fill-login.js"),value))?;
+        }
         "media" if id!=0=>{
             let action=match text()?{
                 "previousTrack"=>"previous","toggleTrack"=>"toggle","nextTrack"=>"next",
@@ -406,6 +414,12 @@ fn available_update(releases:&[Value],current:[u32;3])->Option<Value>{
     }).max_by_key(|r|r.0).map(|r|r.1)
 }
 fn check_update()->Result<Value>{
+    use std::time::{Instant,Duration};
+    static CACHE:std::sync::Mutex<Option<(Instant,Value)>>=std::sync::Mutex::new(None);
+    let mut cache=CACHE.lock().map_err(|_|"Ошибка проверки обновлений")?;
+    if let Some((at,value))=cache.as_ref() && at.elapsed()<Duration::from_secs(65){
+        return Ok(value.clone())
+    }
     let agent:ureq::Agent=ureq::Agent::config_builder().https_only(true)
         .timeout_global(Some(std::time::Duration::from_secs(12))).build().into();
     let bytes=agent.get("https://api.github.com/repos/haupq-g/gobro/releases?per_page=10")
@@ -413,7 +427,9 @@ fn check_update()->Result<Value>{
         .body_mut().with_config().limit(2*1024*1024).read_to_vec()?;
     let releases:Vec<Value>=serde_json::from_slice(&bytes)?;
     let current=[env!("CARGO_PKG_VERSION_MAJOR").parse()?,env!("CARGO_PKG_VERSION_MINOR").parse()?,env!("CARGO_PKG_VERSION_PATCH").parse()?];
-    Ok(available_update(&releases,current).unwrap_or(Value::Null))
+    let result=available_update(&releases,current).unwrap_or(Value::Null);
+    *cache=Some((Instant::now(),result.clone()));
+    Ok(result)
 }
 #[test]
 fn update_selection(){
@@ -440,12 +456,12 @@ fn completions(query:&str)->Result<Value>{
         .take(5).collect::<Vec<_>>();
     Ok(json!(rows))
 }
-fn confirm_secret(webview:&Webview,export:bool)->Result<()>{
+fn confirm_export(webview:&Webview)->Result<()>{
     use windows::Security::Credentials::UI::{UserConsentVerifier as Hello,UserConsentVerifierAvailability as Status,UserConsentVerificationResult};
     use windows::Win32::System::WinRT::{IUserConsentVerifierInterop,RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED};
     use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_YESNO,MB_DEFBUTTON2,MB_ICONWARNING,IDYES};
     let hwnd=webview.window().hwnd()?;
-    let message=HSTRING::from(if export{"Экспортировать все пароли Gobro в незашифрованный CSV?"}else{"Показать пароль в Gobro?"});
+    let message=HSTRING::from("Экспортировать все пароли Gobro в незашифрованный CSV?");
     unsafe{RoInitialize(RO_INIT_MULTITHREADED)?}
     struct Apartment;
     impl Drop for Apartment{fn drop(&mut self){unsafe{RoUninitialize()}}}
@@ -476,8 +492,8 @@ async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result:
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(move||{
             let dir=webview.state::<PathBuf>();
-            if matches!(action.as_str(),"vaultShow"|"vaultExport"){
-                confirm_secret(&webview,action=="vaultExport").map_err(|e|e.to_string())?;
+            if action=="vaultExport"{
+                confirm_export(&webview).map_err(|e|e.to_string())?;
             }
             let result=if action.starts_with("vault"){vault::command(&dir,webview.label(),&action,value)}
                 else{extensions::command(&webview,&action,value)};

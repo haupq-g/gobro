@@ -1,9 +1,10 @@
 'use strict'
-let vaultTimer, vaultItems=[], addonPreview, saveSite=''
+let vaultTimer, vaultItems=[], addonPreview, saveSite='', loginScope='',loginOrigins=new Set()
 const paneButtons=$('tools').querySelectorAll('[data-pane]')
 
 function clearVault(){
   saveSite=''
+  loginScope=''
   $('loginCount').textContent=''
   clearTimeout(vaultTimer)
   vaultItems=[]
@@ -58,11 +59,29 @@ click('openTransfer',()=>openPane('passwords',true))
 click('openTools',()=>openPane('passwords'))
 icons.key='M15 4a5 5 0 1 1-3.5 8.5L4 20H2v-4l8-8A5 5 0 0 1 15 4ZM16 8h1'
 icon($('saveSiteLogin'),'key')
+function loginHint(){
+  const key=$('saveSiteLogin')
+  const match=!privateMode&&active?.url&&!active.busy&&!active.error&&loginOrigins.has(new URL(active.url).origin)
+  key.classList.toggle('hasLogins',!!match)
+  key.title=match?'Показать сохранённые логины этого сайта':'Сохранить пароль для сайта'
+  key.setAttribute('aria-label',key.title)
+}
+async function loadLoginHints(){
+  if(privateMode||window.gobroCall)return
+  const origins=await call('vaultOrigins').catch(()=>null)
+  if(origins&&!vaultItems.length){loginOrigins=new Set(origins);loginHint()}
+}
+function siteLogins(site){
+  if(!loginOrigins.has(site))return showSaveForm(site)
+  loginScope=site
+  $('heading').textContent='Пароли · '+site
+  renderLogins()
+}
 click('saveSiteLogin',async()=>{
   if(privateMode||!/^https?:\/\//i.test(active.url))return
   const site=new URL(active.url).origin
   await openPane('passwords')
-  if($('unlock').hidden)showSaveForm(site)
+  if($('unlock').hidden)siteLogins(site)
   else saveSite=site
 })
 click('openAddons',()=>openPane('addons'))
@@ -107,7 +126,7 @@ function showPasswords(result){
     $('transferStep').textContent='Хранилище Gobro открыто.'
     $('importCsv').focus()
   }else if(saveSite){
-    showSaveForm(saveSite)
+    siteLogins(saveSite)
     saveSite=''
   }else $('findLogin').focus()
   vaultTimer=setTimeout(()=>run(()=>dismiss()),120000)
@@ -126,6 +145,8 @@ function updateLogins({items,report}){
   }
   $('importResult').textContent=lines.join('\n')
   vaultItems=items
+  loginOrigins=new Set(items.map(item=>new URL(item.url).origin))
+  loginHint()
   renderLogins()
 }
 function toolButton(title,fn){
@@ -153,7 +174,7 @@ function removeButton(fn){
 function renderLogins(){
   const q=$('findLogin').value.toLowerCase(), list=$('logins')
   list.replaceChildren()
-  const matches=vaultItems.filter(e=>(e.url+' '+e.username).toLowerCase().includes(q))
+  const matches=vaultItems.filter(e=>(!loginScope||new URL(e.url).origin===loginScope)&&(e.url+' '+e.username).toLowerCase().includes(q))
   $('loginCount').textContent=q?'Найдено: '+matches.length:'Сохранённые пароли · '+matches.length
   for(const item of matches.slice(0,100)){
     const row=toolRow(item.url,item.username||'Без логина')
@@ -166,6 +187,18 @@ function renderLogins(){
       setTimeout(()=>{if(password.isConnected)hide()},15000)
     })
     function hide(){row.querySelector('output')?.remove();reveal.textContent='Показать'}
+    const origin=new URL(item.url).origin
+    if(origin.startsWith('https://')&&active.url&&new URL(active.url).origin===origin){
+      const fill=toolButton('Заполнить',async()=>{
+        const tab=active
+        if(tab.busy||tab.error||new URL(tab.url).origin!==origin)throw 'Сайт изменился. Откройте пароли заново.'
+        const password=await call('vaultShow',0,item)
+        await call('fillLogin',tab.id,{origin,username:item.username,password})
+        await dismiss()
+      })
+      fill.className='primary'
+      row.append(fill)
+    }
     row.append(reveal,removeButton(async()=>updateLogins(await call('vaultDelete',0,item))))
     list.append(row)
   }
@@ -199,6 +232,7 @@ click('importCsv',async()=>{
   if(!path)return
   $('importResult').textContent=''
   const result=await call('vaultImport',0,path)
+  loginScope=''
   $('tools').dataset.mode='passwords'
   $('transferGuide').hidden=true
   $('heading').textContent='Менеджер паролей'
