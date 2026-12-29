@@ -1,11 +1,11 @@
 [Setup]
 AppName=Gobro
-AppVersion=0.1.47
+AppVersion=0.1.48
 DefaultDirName={localappdata}\Programs\Gobro
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..
-OutputBaseFilename=Gobro-Setup-0.1.47
+OutputBaseFilename=Gobro-Setup-0.1.48
 SetupIconFile=icons\icon.ico
 UninstallDisplayIcon={app}\gobro.exe
 Compression=none
@@ -23,7 +23,12 @@ Name: "taskbar"; Description: "Открыть Проводник для закр
 [Icons]
 Name: "{userprograms}\Gobro"; Filename: "{app}\gobro.exe"
 Name: "{userdesktop}\Gobro"; Filename: "{app}\gobro.exe"; Tasks: desktopicon
+[Registry]
+Root: HKCU; Subkey: "Software\Clients\StartMenuInternet\Gobro.Local"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Gobro.LocalHTML"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueName: "Gobro.Local"; Flags: dontcreatekey uninsdeletevalue
 [Run]
+Filename: "{app}\gobro.exe"; Parameters: "--register-browser"; Flags: waituntilterminated
 Filename: "{app}\gobro.exe"; Description: "Открыть Gobro"; Flags: postinstall nowait skipifsilent
 Filename: "{win}\explorer.exe"; Parameters: "/select,""{app}\gobro.exe"""; Tasks: taskbar; Flags: nowait skipifsilent; BeforeInstall: ExplainPin
 

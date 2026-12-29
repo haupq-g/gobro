@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions),windows_subsystem="windows")]
 mod data;
+mod links;
 mod store;
 use store::Database;
 mod native;
@@ -88,6 +89,14 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
     let private=PRIVATE.load(SeqCst);
     let text=||value.as_str().ok_or("Нужна строка");
     match action {
+        "externalLink" if !private=>{
+            if let Some(url)=links::take(&dir)?{
+                w.unminimize()?;
+                let _=w.set_focus();
+                return Ok(json!(url))
+            }
+            return Ok(Value::Null)
+        }
         "updateResume" if !private=>return update::resume(&dir),
         "updateReady" if !private=>update::ready(&dir)?,
         "diagnostics"=>return Ok(json!({
@@ -552,6 +561,10 @@ fn startup_error(message:&str)->!{
     std::process::exit(1)
 }
 fn main(){
+    if std::env::args().nth(1).as_deref()==Some("--register-browser"){
+        if let Err(e)=links::register(){startup_error(&e.to_string())}
+        return
+    }
     if tauri::webview_version().is_err(){
         startup_error("Не удалось найти WebView2. Установите или восстановите Microsoft Edge WebView2 Runtime (Evergreen x64) с сайта Microsoft и запустите gobro снова. Без сети используйте автономный установщик.")
     }
@@ -575,8 +588,18 @@ fn main(){
             app.manage(lock);
         }else{
             let lock=std::fs::File::options().create(true).write(true).truncate(false).open(dir.join("profile.lock"))?;
-            lock.try_lock()?;
+            let queued=if let Some(raw)=std::env::args().nth(1){
+                links::enqueue(&dir,&raw)?
+            }else{false};
+            match lock.try_lock(){
+                Err(std::fs::TryLockError::WouldBlock) if queued=>std::process::exit(0),
+                other=>other?,
+            }
             app.manage(lock);
+            if !cfg!(debug_assertions) && std::env::var_os("GOBRO_QA_ID").is_none()
+                && std::env::current_exe().is_ok_and(|p|p.with_file_name("unins000.exe").exists()){
+                if let Err(e)=links::register(){eprintln!("Gobro registration: {e}")}
+            }
             native::rules(data::load(&dir).unwrap_or_default().rules);
             if let Ok(db)=store::open(&dir){app.manage(Database::new(db));}
         }

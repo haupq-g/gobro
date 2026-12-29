@@ -2011,6 +2011,18 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   await create()
   const resume=privateMode?null:await call('updateResume')
   await startup(resume)
+  if(!privateMode){
+    async function checkLinks(){
+      try{
+        if(!sheet.open&&!video){
+          const url=await call('externalLink')
+          if(url)await run(async()=>{await create();await navigate(url)})
+        }
+      }catch(e){say(String(e))}
+      finally{setTimeout(checkLinks,750)}
+    }
+    checkLinks()
+  }
   if(resume){
     await checkpoint()
     await call('updateReady')

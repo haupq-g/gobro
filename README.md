@@ -4,11 +4,19 @@
 
 Браузер с пиксельной новой вкладкой. Выберите героя, поставьте на фон своё видео и соберите любимые сайты в инвентаре под строкой поиска.
 
-### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.47/Gobro-Setup-0.1.47.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.47/gobro-0.1.47-win64.zip)
+### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.48/Gobro-Setup-0.1.48.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.48/gobro-0.1.48-win64.zip)
 
-**0.1.47** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.47) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.47/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
+**0.1.48** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.48) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.48/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
 
 **Скачали через Code → Download ZIP?** Распакуйте архив целиком, откройте папку `gobro-main` и запустите `gobro.exe`. Для запуска нужны Windows x64 и WebView2.
+
+## Что нового в 0.1.48
+
+Ссылки из ChatGPT, почты и других приложений открываются в обычной вкладке Gobro. Если браузер уже запущен, ссылка попадёт в открытое окно. Если он закрыт, Windows запустит Gobro.
+
+Установите Gobro или обновите его и запустите в обычном режиме. В параметрах Windows откройте «Приложения» → «Приложения по умолчанию». В Windows 10 выберите Gobro в разделе «Веб-браузер». В Windows 11 найдите Gobro и назначьте его по умолчанию для HTTP и HTTPS. Если Gobro уже выбран, повторять настройку не нужно.
+
+Для ZIP сначала распакуйте архив в постоянную папку. Чтобы добавить браузер в список Windows, запустите из этой папки в PowerShell команду .\gobro.exe --register-browser. После переноса папки повторите команду.
 
 ## Что нового в 0.1.47
 
