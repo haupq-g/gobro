@@ -121,7 +121,7 @@ async function offerLogin(id,{loginForm:form,origin,revision}){
     if(revision!==loginRevision||!loginItems.length||sheet.open)return
     const pending=pendingLogin.get(active)
     const saved=stage&2&&pending?.origin===origin&&pending.until>Date.now()&&loginItems.find(i=>i.url===pending.item.url&&i.username===pending.item.username)
-    if(loginItems.length===1||saved)await useLogin(saved||loginItems[0],true)
+    if(!form.registration&&(loginItems.length===1||saved))await useLogin(saved||loginItems[0],true)
   }
   if(!form?.rect||!loginItems.length){
     pickerFocus=null
@@ -137,7 +137,7 @@ async function offerLogin(id,{loginForm:form,origin,revision}){
 function loginHint(){
   if(active&&pendingLogin.has(active)&&(!active.url||pendingLogin.get(active).origin!==new URL(active.url).origin))pendingLogin.delete(active)
   const key=$('saveSiteLogin')
-  const eligible=!privateMode&&!window.gobroCall&&active?.url&&!active.busy&&!active.error
+  const eligible=!privateMode&&active?.url&&!active.busy&&!active.error
   const match=!!eligible&&loginOrigins.has(new URL(active.url).origin)
   const page=eligible&&active.url.startsWith('https://')?active.id+' '+active.url:''
   if(!page||page!==loginPage||match)key.hidden=!match
@@ -155,7 +155,7 @@ function loginHint(){
   }
 }
 async function loadLoginHints(){
-  if(privateMode||window.gobroCall)return
+  if(privateMode)return
   const origins=await call('vaultOrigins').catch(()=>null)
   if(origins&&!vaultItems.length){loginOrigins=new Set(origins);loginHint()}
 }
@@ -200,7 +200,7 @@ function showSaveForm(site){
   $('loginSite').value=site
   $('loginUser').focus()
   const request=++loginRequest
-  if(!window.gobroCall&&site.startsWith('https://')&&new URL(active.url).origin===site)
+  if(site.startsWith('https://')&&new URL(active.url).origin===site)
     call('readLogin',active.id,{origin:site,readLogin:true,request}).catch(say)
 }
 async function showUnlock(){
@@ -239,7 +239,7 @@ click('deleteAllLogins',()=>{
   $('clearPasswords').showModal()
   $('cancelClear').focus()
 })
-$('clearPasswords').oncancel=e=>{if(!window.gobroCall)e.preventDefault()}
+$('clearPasswords').oncancel=e=>e.preventDefault()
 click('cancelClear',()=>$('clearPasswords').close())
 click('confirmClear',async()=>{
   if(!$('clearPasswords').open)return

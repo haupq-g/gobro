@@ -113,7 +113,18 @@ pub fn download(p:&Webview,v:&str)->Result<Value>{
     if release["version"]!=v{return Err("Выпуск изменился. Проверьте обновления снова".into())}
     let total=release["size"].as_u64().ok_or("Нет размера пакета")?;
     let url=format!("{BASE}/v{v}/gobro-{v}-win64.zip");
-    let agent=agent(180);
+    let key=BASE64_STANDARD.decode(PIN.trim())?;
+    let cache=p.state::<PathBuf>().join("update.signed");
+    if let Ok(file)=File::open(&cache){
+        let mut saved=Vec::new();
+        if file.take(total+65).read_to_end(&mut saved).is_ok()&&saved.len() as u64==total+64
+            && let Ok(exe)=package(v,&saved[64..],&saved[..64],&key){
+            *slot=Some(Package{version:v.into(),exe});
+            return Ok(Value::Null)
+        }
+        let _=fs::remove_file(&cache);
+    }
+    let agent=agent(900);
     let sig=agent.get(format!("{url}.sig")).call()?.body_mut().with_config().limit(64).read_to_vec()?;
     let mut response=agent.get(&url).call()?;
     let mut reader=response.body_mut().as_reader().take(total+1);
@@ -132,7 +143,10 @@ pub fn download(p:&Webview,v:&str)->Result<Value>{
     }
     if bytes.len() as u64!=total{return Err("Загрузка прервалась".into())}
     phase(p,"verify",0,0)?;
-    let exe=package(v,&bytes,&sig,&BASE64_STANDARD.decode(PIN.trim())?)?;
+    let exe=package(v,&bytes,&sig,&key)?;
+    if let Ok(mut file)=File::create_new(cache){
+        let _=file.write_all(&sig).and_then(|_|file.write_all(&bytes));
+    }
     *slot=Some(Package{version:v.into(),exe});
     Ok(Value::Null)
 }
@@ -319,6 +333,7 @@ pub fn ready(dir:&Path)->Result<()>{
     }else{
         let backup=env::current_exe()?.with_file_name(format!("gobro-{id}.bak"));
         create(&dir.join(format!("ready-{id}")),b"")?;
+        let _=fs::remove_file(dir.join("update.signed"));
         // Windows keeps the previous image mapped until the supervising process exits.
         thread::spawn(move||{
             for _ in 0..50{

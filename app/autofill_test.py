@@ -125,7 +125,13 @@ def autofill():
  wait("document.querySelector('input').value==='second-test'",'site1')
  assert user32.SendMessageW(picker(),0x188,0,0)==1
  print('PASS picker and second step')
- for html in ['<form id=signup><input autocomplete=username><input type=password></form>',
+ s.site("document.body.innerHTML='<form id=signup><input type=email><input type=password autocomplete=new-password><input type=password autocomplete=new-password></form>';document.querySelector('input').focus();true")
+ picker()
+ assert s.site("Array.from(document.querySelectorAll('input')).every(i=>!i.value)")
+ s.c.key(13)
+ wait("Array.from(document.querySelectorAll('[type=password]')).every(i=>i.value==='synthetic')",'site1')
+ print('PASS explicit registration and confirmation')
+ for html in ['<form id=resetPassword><input autocomplete=username><input type=password autocomplete=new-password></form>',
               '<form><input type=password autocomplete=new-password></form>',
               '<form action="https://example.org:8443"><input type=password></form>',
               '<form action="https://example.org.evil.test"><input type=password></form>',

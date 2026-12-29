@@ -16,7 +16,7 @@ if(action==='init'){
   const version=fs.readFileSync(path.join(__dirname,'Cargo.toml'),'utf8').match(/^version = "(\d+\.\d+\.\d+)"$/m)[1]
   const name=path.basename(zip)
   if(action==='sign'&&name!=='gobro-'+version+'-win64.zip')throw Error('Wrong ZIP name')
-  if(action==='installer'&&!/^Gobro-(Chromium-)?Setup-\d+\.\d+\.\d+\.exe$/.test(name))throw Error('Wrong installer name')
+  if(action==='installer'&&!/^Gobro-Setup-\d+\.\d+\.\d+\.exe$/.test(name))throw Error('Wrong installer name')
   const privateKey=crypto.createPrivateKey({key:fs.readFileSync(key),passphrase})
   const pub=crypto.createPublicKey(privateKey)
   if(privateKey.asymmetricKeyType!=='ed25519'||raw(pub)!==fs.readFileSync(pin,'utf8').trim())throw Error('Wrong signing key')

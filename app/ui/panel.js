@@ -1,6 +1,6 @@
 'use strict'
 const $ = id => document.getElementById(id)
-const call = window.gobroCall || ((action,id=0,value=null) => window.__TAURI_INTERNALS__.invoke('control',{action,id,value}))
+const call = (action,id=0,value=null) => window.__TAURI_INTERNALS__.invoke('control',{action,id,value})
 const tabs = [], sheet = $('sheet'), address = $('address')
 let settings={hidden:[],links:[],search:'',rules:{enabled:false,hosts:[],exceptions:[]}}, active, full=false, video=false
 document.addEventListener('contextmenu',e=>{
@@ -434,7 +434,6 @@ async function closeTab(t,moved=false){
 async function navigate(input,engine){
   closeHints()
   const url=engine?await call('quickSearch',0,{engine,input}):await call('resolve',0,input)
-  if(window.gobroCall)return chrome.tabs.update(active.id,{url})
   const t=active
   await call('open',t.id,url)
   Object.assign(t,{url,draft:undefined,title:'',busy:true,error:'',query:'',stopped:false})
@@ -1464,14 +1463,13 @@ portraitSize.observe(strip)
 document.addEventListener('visibilitychange',syncPortrait)
 motion.onchange=contrast.onchange=syncPortrait
 // CacheStorage accepts HTTP(S) keys. These are local cache keys, never fetched.
-const heroPath=id=>(window.gobroCall?'https://gobro.invalid':'')+'/portraits/'+id+'.webm'
+const heroPath=id=>'/portraits/'+id+'.webm'
 const portraitCache=()=>caches.open('gobro-portraits-v1')
 function chosenHero(){
   const id=localStorage.getItem('portrait')
   return id&&(landscapes.has(id)||/^[a-z0-9_]{1,80}$/.test(id)||/^local-[a-f0-9-]{36}$/.test(id))?id:'@dawn'
 }
 async function localVideo(hero){
-  if(window.gobroCall)return new Blob([Uint8Array.fromBase64(await call('portrait',0,hero))],{type:'video/webm'})
   const bytes=await window.__TAURI_INTERNALS__.invoke('portrait',{hero})
   return new Blob([bytes],{type:'video/webm'})
 }
@@ -1970,7 +1968,6 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   }
   if(window.spare)return call('prepared')
   await loadHome()
-  if(window.gobroCall)return initChromium()
   if(window.detachedFrom)return call('ready',window.detachedTab,window.detachedFrom)
   await create()
   const resume=privateMode?null:await call('updateResume')
@@ -1989,7 +1986,36 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
 }))
 
 const banner=$('updateBanner'),getUpdate=$('updateGet'),later=$('updateLater'),meter=$('updateMeter')
-let dismissedVersion,checkingUpdate=false,lastCheck=0
+let dismissedVersion,checkingUpdate=false,lastCheck=0,updateTimer,preparedVersion
+function scheduleDownload(release){
+  clearTimeout(updateTimer)
+  if(privateMode||release.version===preparedVersion)return
+  const key='updateAfter.'+release.version
+  const due=Number(localStorage.getItem(key))||Date.now()+86400000
+  localStorage.setItem(key,due)
+  updateTimer=setTimeout(async()=>{
+    if(privateMode||release.version===preparedVersion)return
+    localStorage.setItem(key,Date.now()+3600000)
+    try{
+      const latest=await call('checkUpdate')
+      if(latest?.version!==release.version){
+        if(latest)offerUpdate(latest)
+        else scheduleDownload(release)
+        return
+      }
+      updateProgress('download',0,release.size)
+      banner.hidden=false
+      await call('downloadUpdate',0,release.version)
+      preparedVersion=release.version
+      localStorage.setItem(key,Date.now())
+      readyUpdate(release)
+    }catch{offerUpdate(release,'Повторить','Не удалось скачать или проверить обновление')}
+  },Math.max(0,Math.min(86400000,due-Date.now())))
+}
+function readyUpdate(release){
+  offerUpdate(release,'Перезапустить','Gobro '+release.version+' готов к установке')
+  click('updateGet',()=>installUpdate(release,0))
+}
 function updateResult(text){
   delete banner.dataset.stage
   $('updateTitle').textContent=text
@@ -2010,7 +2036,8 @@ function updateProgress(stage,bytes,total){
     verify:'Проверка подписи',install:'Установка',restart:'Перезапуск Gobro'})[stage]
 }
 function offerUpdate(release,label='Обновить',title){
-  updateResult(title||('Gobro '+release.version+(release.preview?' · Предрелиз':'')))
+  scheduleDownload(release)
+  updateResult(title||('Gobro '+release.version+(release.preview?' · Предрелиз':'')+' · автозагрузка в течение суток'))
   getUpdate.hidden=false
   getUpdate.textContent=label
   later.textContent='Позже'
@@ -2019,9 +2046,11 @@ function offerUpdate(release,label='Обновить',title){
     banner.hidden=true
   }
   getUpdate.onclick=async()=>{
+    clearTimeout(updateTimer)
     try{
       updateProgress('download',0,release.size)
       await call('downloadUpdate',0,release.version)
+      preparedVersion=release.version
       run(()=>installUpdate(release,0))
     }catch(error){
       offerUpdate(release,'Повторить',String(error).includes('подпись')?'Неверная подпись пакета':'Не удалось загрузить или проверить пакет')
@@ -2029,16 +2058,12 @@ function offerUpdate(release,label='Обновить',title){
   }
 }
 async function installUpdate(release,confirmed){
-  function defer(){
-    offerUpdate(release,'Перезапустить','Gobro '+release.version+' готов к установке')
-    click('updateGet',()=>installUpdate(release,0))
-  }
   try{
-    if(sheet.open||$('arcade').open)return defer()
+    if(sheet.open||$('arcade').open)return readyUpdate(release)
     updateProgress('verify')
     const risks=await call('installUpdate',confirmed,release.version)
     if(!risks)return
-    defer()
+    readyUpdate(release)
     $('restartRisks').textContent=[
       risks&1?'На страницах может остаться несохранённый ввод.':'',
       risks&2?'Активные загрузки прервутся.':'',
@@ -2105,7 +2130,7 @@ let hintHeight=0,selectedHint=-1
 function reserveHints(height){
   if(height===hintHeight)return
   hintHeight=height
-  if(!window.gobroCall)call('hintHeight',height).catch(()=>{})
+  call('hintHeight',height).catch(()=>{})
 }
 function closeHints(){
   recentQueries=null
@@ -2442,7 +2467,7 @@ function transfers(){
   paintJobs()
   return dialog('downloads','Загрузки')
 }
-if(!window.gobroCall)setInterval(()=>{
+setInterval(()=>{
   if(sheet.open&&!$('downloads').hidden){
     for(const el of $('jobs').querySelectorAll('[data-transfer]'))el.textContent=progressLabel(jobs.get(+el.dataset.transfer))
   }

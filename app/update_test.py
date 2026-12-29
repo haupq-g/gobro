@@ -112,6 +112,12 @@ def run(folder,case):
             assert ('загрузить' if failure=='cut' else 'подпись') in title
             assert exe.read_bytes()==original and proc.poll() is None
         mode='normal'
+        if case=='portable':
+            js("localStorage.setItem('updateAfter."+new+"',Date.now()-1);offerUpdate({version:'"+new+"',size:1});later.click();true")
+            wait(lambda:js("!!preparedVersion&&!getUpdate.hidden"))
+            assert js("!sheet.open&&getUpdate.textContent==='Перезапустить'")
+            assert (profile/'update.signed').is_file() and exe.read_bytes()==original
+            print('PASS deferred signed download without installation',flush=True)
         js("getUpdate.click();true")
         wait(lambda:js("sheet.open||!getUpdate.hidden"))
         title,risks=js("[$('updateTitle').textContent,$('restartRisks').textContent]")
