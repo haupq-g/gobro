@@ -109,9 +109,20 @@ pub fn page(c:ICoreWebView2Controller,app:AppHandle,id:u32,args:serde_json::Valu
                     return Ok(serde_json::Value::Null)
                 }
                 let params=json!({"origin":site,"storageTypes":"cookies,local_storage,indexeddb,cache_storage,service_workers"});
+                let cache=args["cache"]==true;
+                let profile=v.clone();
                 v.CallDevToolsProtocolMethod(&HSTRING::from("Storage.clearDataForOrigin"),&HSTRING::from(params.to_string()),
                     &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move|hr,_|{
-                        send(&app,id,json!({"cleared":hr.is_ok(),"origin":site}));
+                        if hr.is_ok()&&cache{
+                            let h=app.clone();
+                            let origin=site.clone();
+                            if profile.CallDevToolsProtocolMethod(&HSTRING::from("Network.clearBrowserCache"),&HSTRING::from("{}"),
+                                &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move|result,_|{
+                                    send(&h,id,json!({"cleared":result.is_ok(),"origin":origin}));
+                                    Ok(())
+                                }))).is_ok(){return Ok(())}
+                        }
+                        send(&app,id,json!({"cleared":hr.is_ok()&&!cache,"origin":site}));
                         Ok(())
                     })))?;
             }
@@ -274,9 +285,13 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
         a.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)?;
         let mut gesture=BOOL::default();
         a.IsUserInitiated(&mut gesture)?;
-        if !gesture.as_bool(){return Ok(())}
         let mut k=COREWEBVIEW2_PERMISSION_KIND::default();
         a.PermissionKind(&mut k)?;
+        if k==COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS{
+            send(&h,id,json!({"downloadRejected":true,"warning":"Автоматическое скачивание нескольких файлов заблокировано. Нажмите на нужную ссылку."}));
+            return Ok(())
+        }
+        if !gesture.as_bool(){return Ok(())}
         let kind=match k{
             COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS=>"уведомления",
             COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION=>"геопозиция",
@@ -328,6 +343,7 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
         let mut s=PWSTR::null();
         a.Uri(&mut s)?;
         let uri=take_pwstr(s);
+        if super::downloads::detached(id){return a.SetCancel(uri!="about:blank")}
         if uri=="about:blank"{return a.SetCancel(true)}
         if !tauri::Url::parse(&uri).is_ok_and(|u|data::allowed(&u)){return a.SetCancel(true)}
         answer(id,0,false)?;

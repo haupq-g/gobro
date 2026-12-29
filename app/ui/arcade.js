@@ -2,35 +2,52 @@
   const dialog=$('arcade'), view=$('gameView')
   let last=0, taps=0
   const skins=[['classic','Аркада',0],['graphite','Графит',5000],['amber','Янтарь',10000],['terminal','Терминал',20000]]
-  const freshProgress=()=>({coins:0,power:1,total:0,combo:0,taps:0,owned:['classic'],skin:'classic'})
-  let progress=freshProgress(), privateProgress=freshProgress(), drawClicker
+  const scenes=[['night','Сумерки',0],['dunes','Дюны',15000],['frost','Полярное сияние',40000],['city','Ночной порт',80000]]
+  const effects=[100,105,110,120,150,200,250,300,500,1000]
+  const fmt=n=>n.toLocaleString('ru-RU')
+  const freshProgress=()=>({coins:0,power:1,total:0,owned:['classic','night'],skin:'classic',scene:'night',effect:0,cents:0})
+  let progress=freshProgress(), privateProgress=freshProgress(), drawClicker, tickGame, timer
   function loadProgress(){
     progress=privateMode?privateProgress:freshProgress()
     if(!privateMode)try{
       const saved=JSON.parse(localStorage.getItem('arcade.progress'))
-      if(saved&&['coins','power','total','combo','taps'].every(k=>Number.isSafeInteger(saved[k])&&saved[k]>=0)&&
-        saved.power>=1&&saved.total>=saved.coins&&saved.taps<10&&Array.isArray(saved.owned)&&
-        saved.owned.includes('classic')&&saved.owned.every(id=>skins.some(s=>s[0]===id))&&saved.owned.includes(saved.skin))progress=saved
+      if(saved&&['coins','power','total'].every(k=>Number.isSafeInteger(saved[k])&&saved[k]>=0)&&
+        saved.power>=1&&saved.total>=saved.coins&&Array.isArray(saved.owned)&&
+        saved.owned.includes('classic')&&skins.some(([id])=>id===saved.skin)&&saved.owned.includes(saved.skin)){
+        progress={...freshProgress(),...saved}
+        if(!progress.owned.includes('night'))progress.owned.push('night')
+        if(!scenes.some(([id])=>id===progress.scene&&progress.owned.includes(id)))progress.scene='night'
+        if(!Number.isInteger(progress.effect)||!effects[progress.effect])progress.effect=0
+        if(!Number.isInteger(progress.cents)||progress.cents<0||progress.cents>99)progress.cents=0
+        if('combo' in saved){
+          const refund=50*saved.combo*(saved.combo+1)
+          if(Number.isSafeInteger(saved.combo)&&saved.combo>=0&&refund<=saved.total-saved.coins)progress.coins+=refund
+          delete progress.combo
+          delete progress.taps
+          localStorage.setItem('arcade.progress',JSON.stringify(progress))
+        }
+      }
     }catch{}
     dialog.dataset.skin=progress.skin
   }
-  function saveProgress(){
+  function saveProgress(earned=0){
     if(privateMode)privateProgress=progress
     else try{localStorage.setItem('arcade.progress',JSON.stringify(progress))}
     catch{say('Не удалось сохранить прогресс игры. Проверьте свободное место в профиле.')}
     dialog.dataset.skin=progress.skin
-    drawClicker?.()
+    drawClicker?.(earned)
     updateShop()
   }
   function updateShop(){
     const balance=view.querySelector('.shopBalance')
     if(!balance)return
-    balance.textContent=progress.coins+' монет'
+    balance.textContent=fmt(progress.coins)+' монет'
     for(const button of view.querySelectorAll('.gameShop button')){
-      const [id,,price]=skins.find(s=>s[0]===button.dataset.skin)
-      const owned=progress.owned.includes(id), selected=progress.skin===id
+      const key=button.dataset.scene?'scene':'skin'
+      const [id,,price]=(key==='scene'?scenes:skins).find(s=>s[0]===button.dataset[key])
+      const owned=progress.owned.includes(id), selected=progress[key]===id
       button.setAttribute('aria-pressed',String(selected))
-      button.querySelector('small').textContent=selected?'Выбрано':owned?'Применить':price+' монет'
+      button.querySelector('small').textContent=selected?'Выбрано':owned?'Применить':fmt(price)+' монет'
       button.disabled=!owned&&progress.coins<price
     }
   }
@@ -39,13 +56,19 @@
     details.className='gameShop'
     const summary=add(details,'summary','Магазин')
     add(summary,'span').className='shopBalance'
-    add(details,'p','Оформление окна для всех трёх игр · монеты из кликера')
+    if(dialog.dataset.game==='0')choices(details,'scene','Фон кликера',scenes)
+    choices(details,'skin','Рамка для всех игр',skins)
+    updateShop()
+  }
+  function choices(details,key,title,options){
+    add(details,'p',title)
     const list=add(details,'div')
     list.className='gameSkins'
-    for(const [id,name,price] of skins){
+    for(const [id,name,price] of options){
       const button=add(list,'button')
-      button.dataset.skin=id
-      add(button,'i').setAttribute('aria-hidden','true')
+      button.dataset[key]=id
+      if(key==='scene')sky(button,id)
+      else add(button,'i').setAttribute('aria-hidden','true')
       add(button,'span',name)
       add(button,'small')
       button.onclick=()=>{
@@ -55,11 +78,10 @@
           progress.coins-=price
           progress.owned.push(id)
         }
-        progress.skin=id
+        progress[key]=id
         saveProgress()
       }
     }
-    updateShop()
   }
   window.addEventListener('storage',e=>{
     if(e.key!=='arcade.progress'||privateMode||!dialog.open)return
@@ -74,9 +96,13 @@
     taps=0
     menu()
     dialog.showModal()
+    tick()
+    timer=setInterval(tick,1000)
   })
   $('gameClose').onclick=()=>dialog.close()
   dialog.onclose=()=>{
+    clearInterval(timer)
+    tickGame=refreshRecord=null
     drawClicker=null
     view.replaceChildren()
     $('gameReset').onclick=null
@@ -158,7 +184,7 @@
     }
   }
   // Draw at native pixel resolution so even the distant ridges stay sharp.
-  function sky(parent){
+  function sky(parent,scene='night'){
     const c=add(parent,'canvas')
     c.className='gameSky'
     c.width=160
@@ -168,6 +194,58 @@
     function box(x,y,w,h,color){
       ctx.fillStyle=color
       ctx.fillRect(x,y,w,h)
+    }
+    if(scene!=='night'){
+      c.height=88
+      const palette={
+        dunes:['#592956','#b64053','#f47947','#ffc665','#cc5a35','#963147','#401d41'],
+        frost:['#0d1c48','#104169','#17778a','#83e6cf','#587fc5','#354e91','#182654'],
+        city:['#1b1643','#382974','#9b477c','#fa8769','#463065','#262251','#11162e']
+      }[scene]
+      palette.slice(0,4).forEach((color,i)=>box(0,i*14,160,20,color))
+      for(let i=0;i<38;i++)box(i*43%160,i*11%32,1,1,'#ffecb7')
+      for(let y=-12;y<=12;y++){
+        const w=Math.round(Math.sqrt(144-y*y))
+        if(scene!=='dunes'||y<4||y%3)box(126-w,24+y,w*2+1,1,'#ffefac')
+      }
+      for(let x=0;x<160;x++){
+        const wave=Math.sin(x/17)
+        if(scene==='dunes'){
+          box(x,Math.round(46+6*wave),1,45,palette[4])
+          box(x,Math.round(57+8*Math.sin(x/24+3)),1,45,palette[5])
+          box(x,Math.round(72+5*wave),1,24,palette[6])
+        }else if(scene==='frost'){
+          const y=Math.round(17+6*wave+2*Math.cos(x/6))
+          box(x,y,1,10+x%5,'#58f1b66b')
+          box(x,y+11,1,2,'#83ffce')
+          const peak=Math.round(32+Math.abs(x%48-24)*1.1)
+          box(x,peak,1,60,palette[4])
+          box(x,peak,1,4+x%3,'#cef4ff')
+          box(x,Math.round(62+6*wave),1,36,palette[5])
+        }else if(x%8===0){
+          const top=30+(x*7%29)
+          box(x,top,9,65-top,palette[4])
+          box(x+1,top-5,1,6,palette[5])
+          box(x,top+3,7,67-top,palette[6])
+          for(let j=top+5;j<63;j+=4)box(x+2,j,3,1,j%3?'#feaa69':'#77e4db')
+        }
+      }
+      if(scene==='city'){
+        box(0,66,160,22,'#1c2b54')
+        for(let i=0;i<100;i++)box(i*43%160,67+i*7%21+i%4,1+i%6,1,i%3?'#447294':'#f59078')
+      }
+      for(const x of [3,11,28,139,152,158]){
+        const h=12+x%15
+        if(scene==='dunes'){
+          box(x,79-h,3,h,palette[6])
+          box(x-3,84-h,3,7,palette[6])
+          box(x+3,87-h,3,6,palette[6])
+        }else if(scene==='frost'){
+          for(let y=0;y<h;y++)box(x-(y>>2),84-h+y,1+(y>>2)*2,1,palette[6])
+        }
+      }
+      if(scene!=='city')box(0,79,160,9,palette[6])
+      return
     }
     const colors=parent.classList.contains('gameBar')?
       ['#33266b','#713470','#bc476e','#ff8262','#ffd077']:
@@ -229,32 +307,68 @@
     })
     animate(c,[{transform:'translateY(4px)'},{transform:'translateY(-3px)'},{transform:'none'}],210)
   }
+  const keys=['arcade.best.clicker','arcade.best.mines','arcade.best.match']
   const records=[0,0,0]
+  const weekMs=7*86400000
+  let week, refreshRecord
+  function syncWeek(){
+    // The Unix epoch was a Thursday. All profiles change weeks on Monday UTC.
+    const current=Math.floor((Date.now()+3*86400000)/weekMs)
+    if(current!==week){
+      week=current
+      records.fill(0)
+      if(!privateMode)try{
+        if(localStorage.getItem('arcade.week')!==String(week)){
+          for(const key of keys)localStorage.removeItem(key)
+          localStorage.setItem('arcade.week',week)
+        }
+      }catch{}
+    }
+    return week
+  }
+  function tick(){
+    const end=(syncWeek()+1)*weekMs-3*86400000
+    const left=Math.max(0,Math.ceil((end-Date.now())/1000))
+    const time=[3600,60,1].map((scale,i)=>String(Math.floor(left/scale)%(i?60:24)).padStart(2,'0')).join(':')
+    $('weeklyReset').textContent='До сброса рекордов · '+Math.floor(left/86400)+' дн. '+time
+    refreshRecord?.()
+    tickGame?.()
+  }
+  document.addEventListener('visibilitychange',()=>{if(dialog.open&&!document.hidden)tick()})
   function scoreboard(i){
-    const key='arcade.best.'+['clicker','mines','match'][i]
+    const key=keys[i]
+    let roundWeek=syncWeek(), previous=0, baseline=0
     const bar=add(view,'div')
     bar.className='gameStats'
     const score=add(bar,'output')
     const best=add(bar,'div','Рекорд')
     const record=add(best,'b')
-    try{
-      const saved=privateMode?0:Number(localStorage.getItem(key))
-      if(Number.isSafeInteger(saved))records[i]=Math.max(records[i],saved)
-    }catch{}
-    number(record,records[i])
-    return (n,label,points=n)=>{
+    refreshRecord=()=>{
+      if(roundWeek!==syncWeek()){
+        roundWeek=week
+        baseline=previous
+      }
+      if(!privateMode)try{
+        const saved=Number(localStorage.getItem(key))
+        if(Number.isSafeInteger(saved)&&saved>records[i])records[i]=saved
+      }catch{}
+      if(record.textContent!==String(records[i]))number(record,records[i])
+    }
+    refreshRecord()
+    return (n,label,earned=0)=>{
+      refreshRecord()
       score.textContent=label
       number(add(score,'b'),n)
+      previous=n
+      const points=i===0?Math.min(Number.MAX_SAFE_INTEGER,records[i]+earned):n-baseline
       if(points<=records[i])return
       records[i]=points
       number(record,points)
-      try{
-        if(!privateMode&&!(Number(localStorage.getItem(key))>=points))localStorage.setItem(key,points)
-      }catch{}
+      try{if(!privateMode)localStorage.setItem(key,points)}catch{}
     }
   }
   function menu(){
-    drawClicker=null
+    drawClicker=tickGame=refreshRecord=null
     loadProgress()
     dialog.dataset.game="menu"
     title('Мини-игры')
@@ -288,9 +402,11 @@
     view.firstChild.focus()
   }
   function clicker(score){
-    const coin=add(view,'button')
+    const field=add(view,'div')
+    field.className='coinField'
+    const coin=add(field,'button')
     coin.className='gameCoin'
-    sky(coin)
+    let background, boost=1, until=0, nextDrop=Date.now()+1500, lane=0, lastSecond=0
     let token=pixel(0,progress.power), tokenPower=progress.power
     coin.append(token)
     coin.setAttribute('aria-label','Получить монеты')
@@ -300,19 +416,31 @@
     const fill=add(meter,'div')
     const upgrade=add(view,'button')
     upgrade.className='clickUpgrade'
-    const combo=add(view,'button')
-    combo.className='comboUpgrade'
+    const effect=add(view,'button')
+    effect.className='effectUpgrade'
+    const hint=add(view,'small')
+    hint.setAttribute('role','status')
     const cost=()=>progress.power*(10+5*Math.min(progress.power-1,7))
-    const comboCost=()=>100*(progress.combo+1)
-    function draw(){
-      const {coins,power,total}=progress
-      score(coins,'Монеты',total)
-      strength.textContent='За клик +'+power+'  •  Всего '+total
-      upgrade.textContent='Усилить клик на 1 за '+cost()
+    const price=()=>100000*2**progress.effect
+    const factor=()=>effects[progress.effect]/100
+    const remaining=()=>Math.max(0,Math.ceil((until-Date.now())/1000))
+    function draw(earned=0){
+      const {coins,power,scene}=progress
+      if(background!==scene){
+        coin.querySelector('.gameSky')?.remove()
+        sky(coin,scene)
+        coin.dataset.scene=background=scene
+      }
+      score(coins,'Монеты',earned)
+      lastSecond=remaining()
+      if(!lastSecond)boost=1
+      strength.textContent='За клик +'+fmt(power*factor()*boost)
+      hint.textContent=lastSecond?'Бонус ×'+boost+' · ещё '+lastSecond+' с':'Лови шарики ×2, ×3 и ×10 · бонус на 10 секунд'
+      upgrade.textContent='Усилить клик на 1 за '+fmt(cost())
       upgrade.disabled=coins<cost()||!Number.isSafeInteger(cost())
-      combo.textContent='Серия +'+(progress.combo+1)+'× за '+comboCost()
-      combo.title='Каждый 10-й клик: дополнительно '+(progress.combo+1)+'× монет за клик'
-      combo.disabled=coins<comboCost()||!Number.isSafeInteger(comboCost())
+      const next=effects[progress.effect+1]
+      effect.textContent='Эффект ×'+fmt(factor())+(next?' → ×'+fmt(next/100)+' за '+fmt(price()):' · максимум')
+      effect.disabled=!next||coins<price()
       fill.style.width=Math.min(100,coins*100/cost())+'%'
       if(tokenPower!==power){
         const next=pixel(0,power)
@@ -321,15 +449,46 @@
         tokenPower=power
       }
     }
-    add(view,'small','Серия даёт бонус каждый 10-й клик · покупки и монеты сохраняются')
+    function drop(){
+      const roll=Math.random()
+      const mult=roll<.50?2:roll<.85?3:10
+      const ball=add(field,'button','×'+mult)
+      ball.className='bonusBall'
+      ball.dataset.mult=mult
+      ball.style.left=(lane++%2?78:7)+Math.floor(Math.random()*5)+'%'
+      ball.setAttribute('aria-label','Поймать шарик ×'+mult+' на 10 секунд')
+      const expires=Date.now()+4800
+      if(!reduced.matches)ball.animate([{top:'-20%'},{top:'100%'}],{duration:4800,easing:'linear'})
+      const remove=()=>{
+        if(document.activeElement===ball)coin.focus({preventScroll:true})
+        ball.remove()
+      }
+      setTimeout(remove,4800)
+      ball.onclick=()=>{
+        if(!ball.isConnected||Date.now()>=expires)return
+        remove()
+        boost=Math.max(remaining()?boost:1,mult)
+        until=Date.now()+10000
+        burst(coin,'#a2f6e5',18)
+        draw()
+      }
+    }
+    tickGame=()=>{
+      if(lastSecond!==remaining())draw()
+      if(!document.hidden&&Date.now()>=nextDrop){
+        nextDrop=Date.now()+3000
+        drop()
+      }
+    }
     drawClicker=draw
     coin.onclick=()=>{
       loadProgress()
-      progress.taps=(progress.taps+1)%10
-      const gain=Math.min(Number.MAX_SAFE_INTEGER,progress.power*(progress.taps===0?1+progress.combo:1))
+      const cents=progress.power*effects[progress.effect]*(remaining()?boost:1)+progress.cents
+      const gain=Math.min(Number.MAX_SAFE_INTEGER,Math.floor(cents/100))
+      progress.cents=cents%100
       progress.coins=Math.min(Number.MAX_SAFE_INTEGER,progress.coins+gain)
       progress.total=Math.min(Number.MAX_SAFE_INTEGER,progress.total+gain)
-      saveProgress()
+      saveProgress(gain)
       animate(token,[{scale:'.78'},{scale:'1.1'},{scale:'1'}],220)
       burst(coin,'#ffb835',8)
       if(reduced.matches)return
@@ -346,11 +505,11 @@
       burst(coin,'#68ffcd',24)
       animate(token,[{transform:'rotateY(0)'},{transform:'rotateY(360deg)'}],500)
     }
-    combo.onclick=()=>{
+    effect.onclick=()=>{
       loadProgress()
-      if(progress.coins<comboCost()||!Number.isSafeInteger(comboCost())){draw();return}
-      progress.coins-=comboCost()
-      progress.combo++
+      if(!effects[progress.effect+1]||progress.coins<price()){draw();return}
+      progress.coins-=price()
+      progress.effect++
       saveProgress()
       burst(coin,'#ffdf72',16)
     }

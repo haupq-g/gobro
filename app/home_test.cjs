@@ -253,11 +253,11 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert.deepEqual(levels,[10,15,20,25,30,35,40,45,45,45])
     const progress=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('arcade.progress')))
     await arcade.locator('.gameCoin').click({clickCount:10})
-    const beforeCombo=(await progress()).coins
-    await arcade.locator('.comboUpgrade').click()
-    assert.equal((await progress()).coins,beforeCombo-100)
+    const beforeSeries=(await progress()).coins
+    assert.equal(await arcade.locator('.comboUpgrade').count(),0)
     await arcade.locator('.gameCoin').click({clickCount:10})
-    assert.equal((await progress()).coins,beforeCombo-100+121)
+    assert.equal((await progress()).coins,beforeSeries+110)
+    assert.match(await arcade.locator('#weeklyReset').textContent(),/\d дн\. \d\d:\d\d:\d\d/)
     await arcade.locator('.gameShop summary').click()
     const skin=id=>arcade.locator('.gameSkins button[data-skin='+id+']')
     assert(await skin('amber').isDisabled())
@@ -299,6 +299,55 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     await peer.evaluate(saved=>localStorage.setItem('arcade.progress',JSON.stringify(saved)),savedProgress)
     await page.waitForFunction(coins=>document.querySelector('#arcade output').textContent==='Монеты'+coins,savedProgress.coins)
     await peer.close()
+    await page.evaluate(()=>{
+      const old={power:1,coins:60000000,total:60000300,combo:2,taps:9,owned:['classic'],skin:'classic'}
+      localStorage.setItem('arcade.progress',JSON.stringify(old))
+    })
+    await back.click()
+    await arcade.locator('.gameChoice').first().click()
+    assert.equal((await progress()).coins,60000300)
+    const effect=arcade.locator('.effectUpgrade')
+    for(let i=0;i<9;i++){
+      const before=(await progress()).coins
+      await effect.click()
+      assert.equal((await progress()).coins,before-100000*2**i)
+      if(!i){
+        await arcade.locator('.gameCoin').evaluate(el=>{for(let n=0;n<20;n++)el.click()})
+        assert.equal((await progress()).coins,before-100000+21)
+      }
+    }
+    assert(await effect.isDisabled())
+    const ball=arcade.locator('.bonusBall').first()
+    await ball.waitFor({timeout:6000})
+    const factor=Number(await ball.getAttribute('data-mult'))
+    assert([2,3,10].includes(factor))
+    const coins=(await progress()).coins
+    await ball.click()
+    await arcade.locator('.gameCoin').click()
+    assert.equal((await progress()).coins,coins+10*factor)
+    await arcade.locator('.gameShop summary').click()
+    for(const scene of ['dunes','city','frost']){
+      await arcade.locator('button[data-scene='+scene+']').click()
+      assert.equal((await progress()).scene,scene)
+    }
+    await arcade.locator('.gameShop summary').click()
+    if(process.env.GOBRO_UI_SHOTS)await arcade.screenshot({path:path.join(__dirname,'../probe/clicker44.png')})
+    const beforeReset=await progress()
+    await page.evaluate(()=>{
+      window.oldNow=Date.now
+      const monday=(Number(localStorage.getItem('arcade.week'))+1)*604800000-259200000
+      Date.now=()=>monday
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    assert.equal(await best.textContent(),'0')
+    assert.deepEqual(await progress(),beforeReset)
+    assert.deepEqual(await page.evaluate(()=>['clicker','mines','match'].map(id=>Number(localStorage.getItem('arcade.best.'+id)))),[0,0,0])
+    await page.evaluate(saved=>{
+      Date.now=window.oldNow
+      document.dispatchEvent(new Event('visibilitychange'))
+      localStorage.setItem('arcade.progress',JSON.stringify(saved))
+    },savedProgress)
+    console.log('PASS weekly timer, refunds, effects, balloon and scenes')
     await page.keyboard.press('Escape')
     await page.evaluate(()=>privateMode=true)
     await rune.click({clickCount:5})

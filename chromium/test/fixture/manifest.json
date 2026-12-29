@@ -1,0 +1,1 @@
+{"name":"Gobro popup test","manifest_version":3,"version":"1.0","permissions":["storage","tabs"],"action":{"default_popup":"popup.html"},"background":{"service_worker":"worker.js"},"content_scripts":[{"matches":["http://127.0.0.1/*"],"js":["content.js"]}]}

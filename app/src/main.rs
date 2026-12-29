@@ -7,6 +7,7 @@ mod paths;
 mod project;
 mod downloads;
 mod vault;
+mod consent;
 mod login_picker;
 mod extensions;
 mod update;
@@ -290,9 +291,14 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         }
         "focus"=>panel.set_focus()?,
         "close"=>{
-            downloads::close(app,id);
             native::answer(id,0,false)?;
-            if let Ok(v)=view(){v.close()?}
+            if let Ok(v)=view(){
+                if downloads::detach(id){
+                    // WebView2 stops sending progress if its controller is destroyed.
+                    v.hide()?;
+                    v.navigate("about:blank".parse()?)?;
+                }else{v.close()?}
+            }
         }
         "permission"=>native::answer(id,value["token"].as_u64().ok_or("Запрос истёк")?,value["allow"]==true)?,
         "hideLogins"=>login_picker::hide(panel.label()),
@@ -431,26 +437,6 @@ async fn menu_preview(webview:Webview,id:u32)->std::result::Result<tauri::ipc::R
     }).map_err(|e|e.to_string())?;
     rx.recv_timeout(std::time::Duration::from_millis(350)).map(tauri::ipc::Response::new).map_err(|_|"Нет кадра".into())
 }
-fn confirm_export(webview:&Webview)->Result<()>{
-    use windows::Security::Credentials::UI::{UserConsentVerifier as Hello,UserConsentVerifierAvailability as Status,UserConsentVerificationResult};
-    use windows::Win32::System::WinRT::{IUserConsentVerifierInterop,RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED};
-    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_YESNO,MB_DEFBUTTON2,MB_ICONWARNING,IDYES};
-    let hwnd=webview.window().hwnd()?;
-    let message=HSTRING::from("Экспортировать все пароли Gobro в незашифрованный CSV?");
-    unsafe{RoInitialize(RO_INIT_MULTITHREADED)?}
-    struct Apartment;
-    impl Drop for Apartment{fn drop(&mut self){unsafe{RoUninitialize()}}}
-    let _apartment=Apartment;
-    let status=Hello::CheckAvailabilityAsync()?.join()?;
-    if status==Status::Available{
-        let verifier=windows::core::factory::<Hello,IUserConsentVerifierInterop>()?;
-        let request:windows_future::IAsyncOperation<UserConsentVerificationResult>=unsafe{verifier.RequestVerificationForWindowAsync(hwnd,&message)?};
-        if request.join()?==UserConsentVerificationResult::Verified{return Ok(())}
-    }else if status==Status::NotConfiguredForUser||status==Status::DeviceNotPresent{
-        if unsafe{MessageBoxW(Some(hwnd),&message,&HSTRING::from("Gobro · Windows Hello не настроен"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)}==IDYES{return Ok(())}
-    }
-    Err("Действие не подтверждено. Проверьте Windows Hello.".into())
-}
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
     if action=="portraits"{
@@ -474,8 +460,9 @@ async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result:
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(move||{
             let dir=webview.state::<PathBuf>();
-            if action=="vaultExport"{
-                confirm_export(&webview).map_err(|e|e.to_string())?;
+            if matches!(action.as_str(),"vaultExport"|"vaultShow"){
+                let hwnd=webview.window().hwnd().map_err(|e|e.to_string())?;
+                consent::confirm(hwnd,action=="vaultExport").map_err(|e|e.to_string())?;
             }
             let result=if action.starts_with("vault"){vault::command(&dir,webview.label(),&action,value)}
                 else{extensions::command(&webview,&action,value)};
@@ -523,8 +510,16 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
     let win=w.clone();
     w.on_window_event(move|event|match event{
         tauri::WindowEvent::Resized(size)=>{let _=layout(&win,*size);}
-        tauri::WindowEvent::CloseRequested{..}=>{
-            for v in win.webviews(){
+        tauri::WindowEvent::CloseRequested{api,..}=>{
+            let views=win.webviews();
+            if views.iter().any(|v|v.label().strip_prefix("site").and_then(|n|n.parse().ok()).is_some_and(downloads::running)){
+                use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_YESNO,MB_DEFBUTTON2,MB_ICONWARNING,IDYES};
+                if unsafe{MessageBoxW(win.hwnd().ok(),&HSTRING::from("Закрыть окно и отменить его незавершённые загрузки?"),&HSTRING::from("Gobro"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)}!=IDYES{
+                    api.prevent_close();
+                    return
+                }
+            }
+            for v in views{
                 if let Some(id)=v.label().strip_prefix("site").and_then(|n|n.parse().ok()){
                     downloads::close(win.app_handle(),id);
                     let _=native::answer(id,0,false);

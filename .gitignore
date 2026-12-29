@@ -1,6 +1,7 @@
 /probe/
 *.pem
 /*.zip.sig
+/*.exe.sig
 /probe08/
 /lab/*
 !/lab/metrics.ps1

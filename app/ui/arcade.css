@@ -32,7 +32,7 @@
 #gameView .gameChoice:nth-child(3) canvas{animation-delay:-1s}
 .gameStats{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .gameStats>*,.mineTools strong{display:flex;align-items:center;justify-content:space-between;gap:6px;border:2px solid var(--rail,#49417c);background:var(--ink);padding:10px;font-size:13px;color:#ddd9ff}
-.gameStats b{font-size:0;color:var(--glint)}
+.gameStats b{min-width:0;font-size:0;color:var(--glint)}
 .gameStats>div b{color:#ffd66b}
 .gameStats canvas{height:20px;max-width:100%;vertical-align:middle}
 #arcade .gameCoin{height:clamp(174px,34vh,300px);overflow:hidden;isolation:isolate;background:#15102b}
@@ -45,8 +45,22 @@
 .gameMeter div{height:10px;background:repeating-linear-gradient(90deg,#ffcf52 0 16px,#9c522a 16px 19px);transition:width .15s steps(5)}
 #arcade .gameMeter+button:enabled{background:#a84233;color:#fff4af}
 #arcade .gameMeter+button:disabled{opacity:.7}
-#arcade .comboUpgrade:disabled{opacity:.7}
-#arcade .comboUpgrade:enabled{color:var(--glint)}
+#weeklyReset{margin-top:8px;font-size:12px;text-align:center;color:#ddd9ee;font-variant-numeric:tabular-nums}
+#arcade .effectUpgrade{font-variant-numeric:tabular-nums;font-weight:600;color:var(--glint)}
+#arcade .effectUpgrade:disabled{color:#d5d4dd;opacity:.85}
+.coinField{position:relative;overflow:hidden}
+#arcade .coinField .gameCoin{width:100%;padding-bottom:32px;touch-action:manipulation}
+#arcade .gameCoin:not([data-scene=night]) .gameSky{width:100%;left:0;opacity:1}
+#arcade .coinField .gameCoin canvas:not(.gameSky){width:min(120px,17vh)}
+#arcade .bonusBall{position:absolute;top:32%;z-index:3;display:grid;place-items:center;width:52px;height:52px;padding:0;color:#141735;background:#61e5d6;border:3px solid #13122e;border-radius:50%;box-shadow:inset 4px 5px #ffffff77,inset -4px -6px #0003;font:800 17px Manrope,sans-serif;touch-action:manipulation}
+#arcade .bonusBall[data-mult="3"]{background:#ffbb70}
+#arcade .bonusBall[data-mult="10"]{background:#ff89bd}
+#arcade .bonusBall:before{content:"";position:absolute;top:7px;left:11px;width:9px;height:4px;background:white;border-radius:3px;transform:rotate(-25deg)}
+#arcade .bonusBall:focus-visible{outline:3px solid white;outline-offset:1px}
+#arcade .gameSkins button[data-scene]{grid-template-columns:1fr;gap:4px}
+#arcade .gameSkins [data-scene] .gameSky{position:static;width:100%;height:56px;grid-column:1;z-index:auto}
+#arcade .gameSkins [data-scene] small{grid-column:1}
+#arcade:has(.gameShop[open]) .coinField .gameCoin canvas:not(.gameSky){width:min(96px,14vh)}
 #arcade .gameShop{padding:0 12px;border:1px solid var(--rail,#49417c);background:var(--ink);text-align:left}
 #arcade .gameShop summary{padding:12px 0;cursor:pointer;font-size:14px;font-weight:500}
 #arcade .gameShop summary:focus-visible{outline:2px solid var(--glint);outline-offset:2px}

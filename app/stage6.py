@@ -180,6 +180,7 @@ def cookies():
     wait('sheet.open')
     click('clearSite')
     wait("!$('clearConfirm').hidden")
+    click('clearHttp')
     click('erase')
     wait("$('message').textContent.includes('Данные удалены')")
     for name in 'AB':
@@ -199,7 +200,8 @@ def cookies():
         goto(base+'/cacheCheck')
         site("fetch('/cache').then(r=>r.text()).then(t=>window.cacheCheck=t);true")
         wait("typeof window.cacheCheck==='string'",'site1')
-        print('HTTP cache after restart',name,site('window.cacheCheck'))
+        assert site('window.cacheCheck')==('' if name=='A' else 'key=B0')
+        print('PASS HTTP cache after restart',name)
         close(name)
 
 def click(id):

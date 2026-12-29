@@ -119,7 +119,7 @@
 <p>Во всех окнах этого профиля. Кеш, данные сайтов, закладки и открытые вкладки сохранятся.</p>
 <p id="scope" aria-live="polite"></p>
 <button type="button" id="cancelReset">Отмена</button><button id="applyReset" disabled>Подтвердить</button></form>
-<div id="clearConfirm"><p id="clearOrigin"></p><p>Удалить cookies, localStorage, IndexedDB, кеши приложений и сервис-воркеры? Возможен выход из аккаунта. Cookies могут быть общими для нескольких адресов. HTTP-кеш и история сохранятся. Открытые страницы могут записать данные снова.</p><button id="keepData">Отмена</button><button id="erase">Удалить</button></div>
+<div id="clearConfirm"><p id="clearOrigin"></p><p>Удалить cookies, localStorage, IndexedDB, кеши приложений и сервис-воркеры? Возможен выход из аккаунта. Cookies могут быть общими для нескольких адресов. История сохранится. Открытые страницы могут записать данные снова.</p><label><input id="clearHttp" type="checkbox"> Также очистить HTTP-кеш всех сайтов этого профиля</label><button id="keepData">Отмена</button><button id="erase">Удалить</button></div>
 <div id="permission"><p id="request"></p><div class="row"><button id="deny">Запретить</button><button id="allow">Разрешить один раз</button></div></div>
 <form id="saveFile">
 <p id="source"></p>
@@ -127,7 +127,7 @@
 <label>Папка<input id="directory" required></label>
 <div id="folderChoices" class="row"><button type="button" id="browse">Другая…</button></div>
 <p id="fileCaution" role="alert" hidden>Файл может быть опасен. Проверьте источник и имя файла. Сохраняйте его, только если доверяете сайту.</p>
-<div class="row saveActions"><button type="button" id="cancelSave">Отмена</button><button id="confirmSave">Сохранить</button></div>
+<label id="zoneWarning" hidden><input id="allowUnmarked" type="checkbox"> Сохранить без метки безопасности Windows на этом диске</label><div class="row saveActions"><button type="button" id="cancelSave">Отмена</button><button id="confirmSave">Сохранить</button></div>
 </form>
 <section id="downloads"><div id="jobs"></div></section>
 <form id="launchForm">
@@ -228,6 +228,7 @@
 <div id="suggestions" role="listbox" aria-label="Подсказки поиска"></div>
 <dialog id="arcade" aria-labelledby="gameTitle">
   <div class="gameBar"><h2 id="gameTitle"></h2><button id="gameClose" aria-label="Закрыть игры" title="Esc">×</button></div>
+  <div id="weeklyReset" role="timer" title="По понедельникам в 00:00 UTC"></div>
   <div id="gameView"></div>
   <div id="gameControls"><button id="gameBack">В меню</button><button id="gameReset">Заново</button></div>
 </dialog>

@@ -1,0 +1,12 @@
+/* Chromium owns window controls, the address bar and tabs. */
+body{font:inherit}
+#tabs,#plus,#windowButtons,#tabSearch,#navigation,.grip{display:none!important}
+header{position:absolute;inset:0 0 auto;z-index:3;box-shadow:none;background:none;pointer-events:none}
+header .top{background:none;justify-content:flex-end;gap:4px;padding-right:10px;height:44px}
+header .top button{pointer-events:auto}
+#home,#home:has(#field:not([hidden])){height:100vh}
+#tabPortrait{display:none}
+#sheet:has(#actions:not([hidden])){top:44px}
+#tools #storeForm{display:none}
+#sheet #addonAccess{overflow-wrap:anywhere}
+#player{pointer-events:auto}

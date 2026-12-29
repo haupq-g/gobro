@@ -91,7 +91,13 @@ fn address(s:&str)->Result<String>{
 }
 
 pub fn visit(db:&Connection,url:&str,title:&str)->Result<()>{
-    db.execute("INSERT INTO visits(url,title) VALUES(?,?)",params![address(url)?,title.chars().take(256).collect::<String>()])?;
+    let mut page=Url::parse(&address(url)?)?;
+    page.set_fragment(None);
+    if page.query_pairs().any(|(key,_)|matches!(key.to_ascii_lowercase().as_str(),
+        "token"|"access_token"|"id_token"|"refresh_token"|"auth"|"code"|"key"|"api_key"|"password"|"signature"|"sig"|"x-amz-signature")){
+        page.set_query(None);
+    }
+    db.execute("INSERT INTO visits(url,title) VALUES(?,?)",params![page.as_str(),title.chars().take(256).collect::<String>()])?;
     Ok(())
 }
 
@@ -246,5 +252,7 @@ fn frequent_sites()->Result<()>{
     assert_eq!(list()?,json!(["http://b.test","https://a.test"]));
     db.execute("DELETE FROM visits",[])?;
     assert_eq!(list()?,json!([]));
+    visit(&db,"https://a.test/x?Token=secret#private","")?;
+    assert_eq!(db.query_row("SELECT url FROM visits",[],|row|row.get::<_,String>(0))?,"https://a.test/x");
     Ok(())
 }

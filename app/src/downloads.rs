@@ -9,7 +9,7 @@ struct Request{
     tab:u32,args:ICoreWebView2DownloadStartingEventArgs,wait:ICoreWebView2Deferral,ext:String
 }
 struct Job{
-    tab:u32,uri:String,op:ICoreWebView2DownloadOperation,target:PathBuf,temp:PathBuf
+    tab:u32,detached:bool,uri:String,op:ICoreWebView2DownloadOperation,target:PathBuf,temp:PathBuf
 }
 thread_local!{
     static NEXT:std::cell::Cell<u32>=const{std::cell::Cell::new(0)};
@@ -40,20 +40,38 @@ pub fn pick(hwnd:HWND,folder:bool)->Result<String>{
 pub fn install(view:&ICoreWebView2,app:AppHandle,tab:u32)->windows::core::Result<()>{
     unsafe{
         let mut token=0;
-        view.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move|_,args|{
+        view.cast::<ICoreWebView2_4>()?.add_DownloadStarting(&DownloadStartingEventHandler::create(Box::new(move|view,args|{
             let a=args.unwrap();
             a.SetCancel(true)?;
             a.SetHandled(true)?;
             let mut s=PWSTR::null();
             a.DownloadOperation()?.Uri(&mut s)?;
             let uri=take_pwstr(s);
-            let Ok(url)=tauri::Url::parse(&uri) else{return Ok(())};
-            if !data::allowed(&url)||ASK.with(|q|!q.borrow().is_empty()){return Ok(())}
-            let retry=JOBS.with(|q|q.borrow().iter().find(|(_,j)|j.tab==tab&&j.uri==uri).map(|(&id,_)|id));
-            if let Some(id)=retry{
-                terminate(&app,id,"Загрузка прервана. Повторный запрос остановлен");
+            let reject=|message:&str|send(&app,tab,json!({"warning":message,"downloadRejected":true}));
+            let Ok(url)=tauri::Url::parse(&uri) else{reject("Не удалось определить источник файла");return Ok(())};
+            let source=if data::allowed(&url){url.origin().ascii_serialization()}
+            else{
+                view.unwrap().Source(&mut s)?;
+                let page=tauri::Url::parse(&take_pwstr(s)).ok().filter(data::allowed);
+                let Some(page)=page.filter(|p|generated(&url,p)) else{
+                    reject("Загрузка из этого источника запрещена");return Ok(())
+                };
+                format!("создано на странице {} · проверьте файл",page.origin().ascii_serialization())
+            };
+            if ASK.with_borrow(|q|!q.is_empty()){
+                reject("Сначала завершите выбор папки для предыдущего файла");return Ok(())
+            }
+            if url.scheme()!="data"&&let Some((id,op))=JOBS.with_borrow(|q|q.iter()
+                .find(|(_,j)|j.tab==tab&&j.uri==uri).map(|(&id,j)|(id,j.op.clone()))){
+                let mut reason=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+                op.InterruptReason(&mut reason)?;
+                if reason!=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE{
+                    terminate(&app,id,"Загрузка прервана. Скачайте файл заново");
+                    reject("Загрузка прервана. Скачайте файл заново");
+                }else{reject("Этот файл уже загружается. Ход загрузки — Ctrl+J")}
                 return Ok(())
             }
+            if detached(tab){return Ok(())}
             a.ResultFilePath(&mut s)?;
             let suggested=PathBuf::from(take_pwstr(s));
             let name=suggested.file_name().and_then(|s|s.to_str()).unwrap_or("");
@@ -64,10 +82,13 @@ pub fn install(view:&ICoreWebView2,app:AppHandle,tab:u32)->windows::core::Result
             let id=NEXT.with(|n|{n.set(n.get()+1);n.get()});
             let wait=a.GetDeferral()?;
             ASK.with(|q|q.borrow_mut().insert(id,Request{tab,args:a.clone(),wait,ext}));
-            send(&app,tab,json!({"download":id,"name":name,"caution":url.scheme()!="https"||caution(name),"dir":app.path().download_dir().ok(),"origin":url.origin().ascii_serialization()}));
+            send(&app,tab,json!({"download":id,"name":name,"caution":url.scheme()!="https"||caution(name),"dir":app.path().download_dir().ok(),"origin":source}));
             Ok(())
         })),&mut token)
     }
+}
+fn generated(url:&tauri::Url,page:&tauri::Url)->bool{
+    data::allowed(page)&&(url.scheme()=="data"||url.scheme()=="blob"&&url.origin()==page.origin())
 }
 fn caution(name:&str)->bool{
     !matches!(extension(name).as_deref(),Some("txt"|"pdf"|"jpg"|"jpeg"|"png"|"webp"|"gif"|"mp3"|"mp4"|"webm"|"wav"|"json"))
@@ -76,15 +97,37 @@ fn cleanup(temp:&Path){
     let _=fs::remove_file(temp);
     if let Some(dir)=temp.parent(){let _=fs::remove_dir(dir);}
 }
-fn publish(temp:&Path,target:&Path)->Result<()>{
-    let mut stream=temp.as_os_str().to_os_string();
-    stream.push(":Zone.Identifier");
-    fs::write(stream,b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
-    fs::hard_link(temp,target)?;
+fn supports_zone(target:&Path)->Result<bool>{
+    use windows::Win32::Storage::FileSystem::{GetVolumePathNameW,GetVolumeInformationW};
+    let mut root=[0u16;32768];
+    let mut flags=0;
+    unsafe{
+        GetVolumePathNameW(&HSTRING::from(target.parent().unwrap().as_os_str()),&mut root)?;
+        GetVolumeInformationW(windows::core::PCWSTR(root.as_ptr()),None,None,None,Some(&mut flags),None)?;
+    }
+    Ok(flags&0x40000!=0) // FILE_NAMED_STREAMS
+}
+fn check_volume(target:&Path,v:&Value)->Result<bool>{
+    let zone=supports_zone(target)?;
+    if !zone&&v["unmarked"]!=true{
+        return Err("Этот диск не поддерживает метку безопасности Windows. Выберите NTFS или подтвердите сохранение без метки.".into())
+    }
+    Ok(zone)
+}
+fn publish(temp:&Path,target:&Path,zone:bool)->Result<()>{
+    use windows::Win32::Storage::FileSystem::{MoveFileExW,MOVEFILE_WRITE_THROUGH};
+    if zone{
+        let mut stream=temp.as_os_str().to_os_string();
+        stream.push(":Zone.Identifier");
+        fs::write(stream,b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+    }
+    // Same volume, no replacement even if another writer won the race.
+    unsafe{MoveFileExW(&HSTRING::from(temp.as_os_str()),&HSTRING::from(target.as_os_str()),MOVEFILE_WRITE_THROUGH)?};
     Ok(())
 }
 pub fn pdf(view:&ICoreWebView2,app:AppHandle,id:u32,v:&Value)->Result<()>{
     let target=destination(v["dir"].as_str().unwrap_or(""),v["name"].as_str().unwrap_or(""),"pdf",&app.state::<PathBuf>())?;
+    let zone=check_volume(&target,v)?;
     let printer=view.cast::<ICoreWebView2_7>()?;
     let staging=target.parent().unwrap().join(format!(".gobro-pdf-{}-{id}",std::process::id()));
     fs::create_dir(&staging)?;
@@ -92,7 +135,7 @@ pub fn pdf(view:&ICoreWebView2,app:AppHandle,id:u32,v:&Value)->Result<()>{
     let path=temp.clone();
     let result=unsafe{printer.PrintToPdf(&HSTRING::from(temp.as_os_str()),None,
         &PrintToPdfCompletedHandler::create(Box::new(move|hr,ok|{
-            let saved=hr.is_ok()&&ok&&publish(&path,&target).is_ok();
+            let saved=hr.is_ok()&&ok&&publish(&path,&target,zone).is_ok();
             cleanup(&path);
             send(&app,id,json!({"warning":if saved{"PDF сохранён"}else{"Не удалось сохранить PDF"}}));
             Ok(())
@@ -110,11 +153,12 @@ pub fn choose(app:&AppHandle,id:u32,v:&Value)->Result<()>{
         let req=q.get(&id).ok_or("Запрос завершён")?;
         destination(v["dir"].as_str().unwrap_or(""),v["name"].as_str().unwrap_or(""),&req.ext,&app.state::<PathBuf>())
     })?;
+    let zone=check_volume(&target,v)?;
     let staging=target.parent().unwrap().join(format!(".gobro-{}-{id}",std::process::id()));
     fs::create_dir(&staging)?;
     let temp=staging.join(target.file_name().unwrap());
     let req=ASK.with(|q|q.borrow_mut().remove(&id)).unwrap();
-    let result=begin(app,id,&req,&target,&temp);
+    let result=begin(app,id,&req,&target,&temp,zone);
     if result.is_err(){
         JOBS.with(|q|q.borrow_mut().remove(&id));
         cleanup(&temp);
@@ -122,12 +166,13 @@ pub fn choose(app:&AppHandle,id:u32,v:&Value)->Result<()>{
     unsafe{req.wait.Complete()?}
     result
 }
-fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path)->Result<()>{
+fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->Result<()>{
     unsafe{
         let op=req.args.DownloadOperation()?;
         let mut raw=PWSTR::null();
         op.Uri(&mut raw)?;
-        let uri=take_pwstr(raw);
+        let mut uri=take_pwstr(raw);
+        if uri.starts_with("data:"){uri=String::new()}
         req.args.SetResultFilePath(&HSTRING::from(temp.as_os_str()))?;
         let mut token=0;
         let h=app.clone();
@@ -154,17 +199,25 @@ fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path)->Result<()>
             o.BytesReceived(&mut bytes)?;
             let Some(job)=JOBS.with(|q|q.borrow_mut().remove(&id)) else{return Ok(())};
             let status=if state==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED{
-                if publish(&job.temp,&job.target).is_ok(){
+                if publish(&job.temp,&job.target,zone).is_ok(){
                     DONE.with(|q|q.borrow_mut().insert(id,job.target.parent().unwrap().to_owned()));
                     "Сохранено".to_string()
-                }else{"Не удалось сохранить без перезаписи".into()}
+                }else if job.target.exists(){"Файл уже существует. Выберите другое имя".into()}
+                else{"Не удалось сохранить. Проверьте диск и права на папку".into()}
             }else if reason==COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED{"Отменено".into()}
-            else{format!("Загрузка прервана. Код WebView2 — {}",reason.0)};
-            cleanup(&job.temp);
+            else{match reason{
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE=>"На диске нет места".into(),
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED=>"Нет доступа к папке".into(),
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_TOO_LARGE=>"Файл слишком большой для этого диска".into(),
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED|COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT|
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED=>"Загрузка прервана. Проверьте соединение и повторите".into(),
+                _=>format!("Загрузка прервана. Код WebView2 — {}",reason.0)
+            }};
+            finish(&h,&job);
             send(&h,0,json!({"job":id,"status":status,"bytes":bytes}));
             Ok(())
         })),&mut token)?;
-        JOBS.with(|q|q.borrow_mut().insert(id,Job{tab:req.tab,uri,op,target:target.into(),temp:temp.into()}));
+        JOBS.with(|q|q.borrow_mut().insert(id,Job{tab:req.tab,detached:false,uri,op,target:target.into(),temp:temp.into()}));
         req.args.SetCancel(false)?;
         send(app,0,json!({"job":id,"name":target.file_name().unwrap().to_string_lossy(),"total":total,"bytes":0}));
     }
@@ -178,13 +231,35 @@ pub fn cancel(id:u32)->Result<()>{
 fn terminate(app:&AppHandle,id:u32,status:&str){
     if let Some(job)=JOBS.with(|q|q.borrow_mut().remove(&id)){
         unsafe{let _=job.op.Cancel();}
-        cleanup(&job.temp);
+        finish(app,&job);
         send(app,0,json!({"job":id,"status":status}));
     }
 }
-pub fn close(app:&AppHandle,tab:u32){
+pub fn detached(tab:u32)->bool{
+    JOBS.with_borrow(|jobs|jobs.values().any(|j|j.tab==tab&&j.detached))
+}
+pub fn running(tab:u32)->bool{
+    JOBS.with_borrow(|jobs|jobs.values().any(|j|j.tab==tab))
+}
+fn finish(app:&AppHandle,job:&Job){
+    cleanup(&job.temp);
+    if job.detached&&!running(job.tab)&&let Some(v)=app.get_webview(&format!("site{}",job.tab)){
+        let _=tauri::async_runtime::spawn_blocking(move||v.close());
+    }
+}
+pub fn detach(tab:u32)->bool{
+    dismiss(tab);
+    JOBS.with_borrow_mut(|jobs|{
+        for j in jobs.values_mut().filter(|j|j.tab==tab){j.detached=true}
+    });
+    detached(tab)
+}
+fn dismiss(tab:u32){
     let requests=ASK.with(|q|q.borrow().iter().filter(|(_,r)|tab==0||r.tab==tab).map(|(&id,_)|id).collect::<Vec<_>>());
     for id in requests{if let Some(r)=ASK.with(|q|q.borrow_mut().remove(&id)){unsafe{let _=r.wait.Complete();}}}
+}
+pub fn close(app:&AppHandle,tab:u32){
+    dismiss(tab);
     let jobs=JOBS.with(|q|q.borrow().iter().filter(|(_,r)|tab==0||r.tab==tab).map(|(&id,_)|id).collect::<Vec<_>>());
     for id in jobs{terminate(app,id,"Отменено");}
 }
@@ -214,8 +289,17 @@ fn file_rules()->Result<()>{
     fs::write(&path,"old")?;
     let temp=base.join("temp.txt");
     fs::write(&temp,"new")?;
-    assert!(publish(&temp,&path).is_err());
-    assert_eq!(fs::read_to_string(path)?,"old");
+    assert!(publish(&temp,&path,true).is_err());
+    assert_eq!(fs::read_to_string(&path)?,"old");
+    assert!(supports_zone(&path)?);
+    let no_streams=base.join("portable.txt");
+    publish(&temp,&no_streams,false)?;
+    assert_eq!(fs::read(no_streams)?,b"new");
+    let page=tauri::Url::parse("https://example.org/export")?;
+    for (url,ok) in [("blob:https://example.org/id",true),("blob:https://other.test/id",false),
+        ("data:text/plain,ok",true),("file:///C:/test",false),("blob:null/id",false)]{
+        assert_eq!(generated(&tauri::Url::parse(url)?,&page),ok)
+    }
     fs::remove_dir_all(base)?;
     Ok(())
 }

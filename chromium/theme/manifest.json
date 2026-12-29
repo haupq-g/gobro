@@ -1,0 +1,10 @@
+{
+  "name":"Gobro Dark",
+  "manifest_version":3,
+  "version":"0.2.0",
+  "theme":{"colors":{
+    "frame":[25,25,27],"frame_inactive":[31,31,34],"toolbar":[36,36,38],"bookmark_text":[237,237,240],
+    "tab_text":[237,237,240],"tab_background_text":[185,185,193],"toolbar_button_icon":[222,222,228],
+    "omnibox_background":[23,23,25],"omnibox_text":[237,237,240],"ntp_background":[20,21,21],"ntp_text":[242,237,225]
+  }}
+}

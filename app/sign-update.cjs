@@ -12,15 +12,17 @@ if(action==='init'){
   const {publicKey,privateKey}=crypto.generateKeyPairSync('ed25519')
   fs.writeFileSync(key,privateKey.export({format:'pem',type:'pkcs8',cipher:'aes-256-cbc',passphrase}),{flag:'wx',mode:0o600})
   fs.writeFileSync(pin,raw(publicKey)+'\n')
-}else if(action==='sign'){
+}else if(action==='sign'||action==='installer'){
   const version=fs.readFileSync(path.join(__dirname,'Cargo.toml'),'utf8').match(/^version = "(\d+\.\d+\.\d+)"$/m)[1]
-  if(path.basename(zip)!=='gobro-'+version+'-win64.zip')throw Error('Wrong ZIP name')
+  const name=path.basename(zip)
+  if(action==='sign'&&name!=='gobro-'+version+'-win64.zip')throw Error('Wrong ZIP name')
+  if(action==='installer'&&!/^Gobro-(Chromium-)?Setup-\d+\.\d+\.\d+\.exe$/.test(name))throw Error('Wrong installer name')
   const privateKey=crypto.createPrivateKey({key:fs.readFileSync(key),passphrase})
   const pub=crypto.createPublicKey(privateKey)
   if(privateKey.asymmetricKeyType!=='ed25519'||raw(pub)!==fs.readFileSync(pin,'utf8').trim())throw Error('Wrong signing key')
   const hash=crypto.createHash('sha256').update(fs.readFileSync(zip)).digest('hex')
-  const message=Buffer.from('Gobro\n'+version+'\nwindows-x86_64\n'+hash)
+  const message=Buffer.from(action==='installer'?'Gobro Setup\n'+name+'\n'+hash:'Gobro\n'+version+'\nwindows-x86_64\n'+hash)
   const sig=crypto.sign(null,message,privateKey)
   if(!crypto.verify(null,message,pub,sig))throw Error('Signature failed')
   fs.writeFileSync(zip+'.sig',sig)
-}else throw Error('init <private.pem> | sign <private.pem> <zip>')
+}else throw Error('init <private.pem> | sign <private.pem> <zip> | installer <private.pem> <exe>')

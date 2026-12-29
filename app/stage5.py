@@ -321,8 +321,8 @@ def files():
         save()
         wait("[...jobs.values()].at(-1)?.name==='close.txt'&&[...jobs.values()].at(-1).bytes>0")
         run("const closing=active;await create();await closeTab(closing)")
-        wait("!active.url&&[...jobs.values()].at(-1)?.status==='Отменено'")
-        assert not (root/'close.txt').exists()
+        wait("!active.url&&[...jobs.values()].at(-1)?.status==='Сохранено'")
+        assert (root/'close.txt').read_bytes()==chunks*64
         print('PASS 50-51',js('[...jobs.values()]'))
         assert not list(root.glob('.gobro*'))
     finally:

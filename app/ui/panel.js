@@ -461,6 +461,7 @@ async function dialog(id,title){
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
   await call('overlay')
+  if(id==='saveFile')resetZone()
   if(id==='downloads'||id==='saveFile'){
     positionPopup('openDownloads')
     $('openDownloads').setAttribute('aria-expanded','true')
@@ -468,7 +469,7 @@ async function dialog(id,title){
       const folders=await call('downloadFolders').catch(()=>[])
       for(const [name,path] of folders){
         if(!path)continue
-        const choice=button(name,path,()=>{$('directory').value=path})
+        const choice=button(name,path,()=>{resetZone();$('directory').value=path})
         choice.type='button'
         choice.dataset.path=path
         $('browse').before(choice)
@@ -647,7 +648,11 @@ window.receive=(id,event)=>run(async()=>{
       draw(tab)
     }
     if(event.downloadRejected)return say(event.warning)
-    if(active.id!==id||sheet.open||video)return call('download',event.download)
+    if(active.id!==id||sheet.open||video){
+      await call('download',event.download)
+      say('Загрузка остановлена. Вернитесь на вкладку сайта и повторите без открытого меню или полноэкранного видео.')
+      return
+    }
     asking=event.download
     $('directory').value=event.dir||''
     $('filename').value=event.name
@@ -1099,6 +1104,7 @@ submit('resetForm',async()=>{
   say('Изменения применены')
 })
 click('clearSite',()=>{
+  $('clearHttp').checked=false
   $('clearOrigin').textContent=$('origin').textContent
   return dialog('clearConfirm','Удалить данные сайта?')
 })
@@ -1106,7 +1112,7 @@ click('keepData',()=>dismiss())
 click('erase',async()=>{
   const origin=$('clearOrigin').textContent
   await dismiss()
-  await page('clear',{origin})
+  await page('clear',{origin,cache:$('clearHttp').checked})
 })
 click('deny',()=>dismiss())
 click('allow',async()=>{
@@ -2391,12 +2397,17 @@ submit('launchForm',async()=>{
   await dismiss()
 })
 
+function resetZone(){
+  $('zoneWarning').hidden=true
+  $('allowUnmarked').checked=false
+}
+for(const id of ['directory','filename'])$(id).addEventListener('input',resetZone)
 let asking=0
 const jobs=new Map()
 click('cancelSave',()=>dismiss())
 click('browse',async()=>{
   const path=await call('browse')
-  if(path)$('directory').value=path
+  if(path){resetZone();$('directory').value=path}
 })
 click('pdf',async()=>{
   $('fileCaution').hidden=true
@@ -2407,11 +2418,20 @@ click('pdf',async()=>{
   await dialog('saveFile','Сохранить страницу в PDF')
 })
 submit('saveFile',async()=>{
-  if(!asking){
-    await page('pdf',{origin:$('source').textContent,dir:$('directory').value,name:$('filename').value})
-    return dismiss()
+  const file={dir:$('directory').value,name:$('filename').value,unmarked:$('allowUnmarked').checked}
+  try{
+    if(!asking){
+      await page('pdf',{...file,origin:$('source').textContent})
+      return dismiss()
+    }
+    await call('download',asking,file)
+  }catch(e){
+    if(String(e).includes('не поддерживает метку')){
+      $('zoneWarning').hidden=false
+      $('cancelSave').focus()
+    }
+    throw e
   }
-  await call('download',asking,{dir:$('directory').value,name:$('filename').value})
   asking=0
   await transfers()
 })
@@ -2422,8 +2442,14 @@ function transfers(){
   paintJobs()
   return dialog('downloads','Загрузки')
 }
+if(!window.gobroCall)setInterval(()=>{
+  if(sheet.open&&!$('downloads').hidden){
+    for(const el of $('jobs').querySelectorAll('[data-transfer]'))el.textContent=progressLabel(jobs.get(+el.dataset.transfer))
+  }
+},2000)
 function updateJob(event){
   const job=jobs.get(event.job)||{}
+  if(job.bytes!==event.bytes)job.changed=Date.now()
   Object.assign(job,event)
   jobs.set(event.job,job)
   $('openDownloads').classList.toggle('downloading',[...jobs.values()].some(j=>!j.status))
@@ -2433,6 +2459,11 @@ function updateJob(event){
 function fileSize(bytes){
   const unit=Math.min(3,Math.floor(Math.log(Math.max(1,bytes))/Math.log(1024)))
   return (bytes/1024**unit).toLocaleString('ru',{maximumFractionDigits:1})+' '+['Б','КБ','МБ','ГБ'][unit]
+}
+function progressLabel(job){
+  const seconds=Math.floor((Date.now()-job.changed)/1000)
+  const status=job.status||(seconds>=20?'Нет данных '+seconds+' с. Проверьте сеть или отмените и повторите скачивание':'Загружается')
+  return status+' · '+fileSize(job.bytes||0)+(job.total>0&&!job.status?' из '+fileSize(job.total):'')
 }
 function paintJobs(){
   const box=$('jobs')
@@ -2444,7 +2475,8 @@ function paintJobs(){
     text.textContent=job.name
     icon(text,'file',true)
     const detail=document.createElement('small')
-    detail.textContent=(job.status||'Загружается')+' · '+fileSize(job.bytes||0)+(job.total>0&&!job.status?' из '+fileSize(job.total):'')
+    detail.textContent=progressLabel(job)
+    if(!job.status)detail.dataset.transfer=id
     text.append(detail)
     if(!job.status){
       const progress=document.createElement('progress')
