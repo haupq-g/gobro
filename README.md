@@ -8,7 +8,7 @@
 
 **0.1.46** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.46) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.46/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
 
-Запустите установщик или распакуйте ZIP и откройте `gobro.exe`.
+**Скачали через Code → Download ZIP?** Распакуйте архив целиком, откройте папку `gobro-main` и запустите `gobro.exe`. Для запуска нужны Windows x64 и WebView2.
 
 > [!WARNING]
 > Это предварительная версия. Не используйте её для чувствительных данных. ZIP и установщик имеют отдельные подписи Ed25519. Установщик и EXE без подписи Authenticode.
