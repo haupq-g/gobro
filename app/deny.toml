@@ -1,0 +1,20 @@
+[graph]
+targets = ["x86_64-pc-windows-msvc"]
+
+[advisories]
+unmaintained = "workspace"
+yanked = "deny"
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [{ name = "openssl" }, { name = "openssl-sys" }]
+
+[licenses]
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "Unicode-3.0", "MPL-2.0", "Zlib", "CDLA-Permissive-2.0"]
+[licenses.private]
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

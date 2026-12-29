@@ -2042,7 +2042,7 @@ function scheduleDownload(release){
   clearTimeout(updateTimer)
   if(privateMode||release.version===preparedVersion)return
   const key='updateAfter.'+release.version
-  const due=Number(localStorage.getItem(key))||Date.now()+86400000
+  const due=release.critical?Date.now():Number(localStorage.getItem(key))||Date.now()+86400000
   localStorage.setItem(key,due)
   updateTimer=setTimeout(async()=>{
     if(privateMode||release.version===preparedVersion)return
@@ -2087,8 +2087,9 @@ function updateProgress(stage,bytes,total){
     verify:'Проверка подписи',install:'Установка',restart:'Перезапуск Gobro'})[stage]
 }
 function offerUpdate(release,label='Обновить',title){
-  scheduleDownload(release)
-  updateResult(title||('Gobro '+release.version+(release.preview?' · Предрелиз':'')+' · автозагрузка в течение суток'))
+  if(!release.critical||!title)scheduleDownload(release)
+  updateResult((release.critical?'Обновление безопасности · ':'')+(title||('Gobro '+release.version+(release.preview?' · Предрелиз':'')+(release.critical?'':' · автозагрузка в течение суток'))))
+  later.hidden=!!release.critical
   getUpdate.hidden=false
   getUpdate.textContent=label
   later.textContent='Позже'
@@ -2136,7 +2137,7 @@ async function checkUpdate(){
   lastCheck=Date.now()
   const release=await call('checkUpdate').catch(()=>null)
   checkingUpdate=false
-  if(release&&release.version!==dismissedVersion)offerUpdate(release)
+  if(release&&(release.critical||release.version!==dismissedVersion))offerUpdate(release)
 }
 
 let section, items=[], editingItem, removing
@@ -2148,6 +2149,18 @@ const commonSearches=`погода|погода сегодня|погода за
 яндекс карты|яндекс музыка|яндекс переводчик|ютуб|ютуб музыка|ютуб видео|вконтакте|госуслуги|почта россии|картинки на рабочий стол|обои на телефон|обои на рабочий стол
 google translate|google maps|google docs|google drive|google meet|youtube|youtube music|youtube shorts|youtube studio|youtube kids|youtube video|github|github desktop|github copilot|steam|steam community|steam support|discord|discord download|twitch|twitch drops|minecraft|minecraft mods|dota 2|dota 2 heroes|gobro github
 weather today|weather tomorrow|weather forecast|translate to english|time now|speed test|music online|windows 11|windows update|chatgpt|chatgpt desktop|python download|python tutorial`.split(/[|\n]/)
+for(const city of ['Москве','Санкт-Петербурге','Екатеринбурге','Казани','Новосибирске','Краснодаре','Сочи','Самаре','Уфе','Минске','Алматы','Астане']){
+  for(const period of ['',' сегодня',' завтра',' на неделю'])commonSearches.push('погода в '+city+period)
+}
+for(const topic of ['телефон','ноутбук','компьютер','монитор','видеокарту','наушники','клавиатуру','мышь','роутер','телевизор','планшет','велосипед']){
+  for(const start of ['как выбрать','как подключить','где купить'])commonSearches.push(start+' '+topic)
+}
+for(const game of ['майнкрафт','дота 2','кс 2','minecraft','dota 2','cs2','roblox','gta 5','terraria','valorant','fortnite']){
+  for(const topic of ['системные требования','настройки','как повысить фпс','гайды','обновление'])commonSearches.push(game+' '+topic)
+}
+for(const dish of ['блины','сырники','пиццу','плов','рис','борщ','омлет','картошку','курицу','пельмени','пасту','шарлотку']){
+  commonSearches.push('как приготовить '+dish)
+}
 const hintList=$('suggestions')
 let recentQueries
 const searchPages=new Map([
@@ -2176,6 +2189,21 @@ function* completions(prefix){
   for(let i=searchWords.indexOf('\n'+word);i>=0;i=searchWords.indexOf('\n'+word,i+1)){
     yield prefix.slice(0,start)+searchWords.slice(i+1,searchWords.indexOf('\n',i+1))
   }
+}
+function* relatedQueries(terms,prefix){
+  const normalize=text=>text.toLowerCase().replaceAll('ё','е').replace(/\s+/g,' ')
+  const needle=normalize(prefix),parts=needle.split(' ')
+  const matches=[]
+  for(const term of terms){
+    const text=normalize(term)
+    if(text.startsWith(needle))yield term
+    else if(text.includes(' '+needle))matches.push(term)
+    else if(parts.length>1){
+      const words=text.split(' ')
+      if(parts.every(part=>words.some(word=>word.startsWith(part))))matches.push(term)
+    }
+  }
+  yield* matches
 }
 let reservedHeight=0,hintHeight=0,selectedHint=-1
 function reserveHints(height){
@@ -2246,17 +2274,16 @@ function suggest(){
   if(!recentQueries){
     const session=recentQueries={terms:[]}
     call('history',0,{query:''}).then(visits=>{
-      if(recentQueries!==session||selectedHint>=0)return
+      if(recentQueries!==session)return
       session.terms=previousQueries(visits)
-      if(session.terms.length)suggest()
+      if(selectedHint<0&&session.terms.length)suggest()
     }).catch(()=>{})
   }
   const rows=[]
   function* candidates(){
     yield query
-    for(const term of recentQueries.terms)if(term.toLowerCase().startsWith(prefix))yield term
-    for(const term of recentQueries.terms)if(term.toLowerCase().includes(' '+prefix))yield term
-    for(const term of commonSearches)if(term.startsWith(prefix))yield term
+    yield* relatedQueries(recentQueries.terms,prefix)
+    yield* relatedQueries(commonSearches,prefix)
     yield* completions(prefix)
   }
   for(const value of candidates()){

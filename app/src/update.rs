@@ -35,7 +35,9 @@ fn available(releases:&[Value],current:[u16;3])->Option<Value>{
         if asset(format!("{name}.sig"))?["size"]!=64{return None}
         let size=asset(name)?["size"].as_u64()?;
         if !(1..=MAX_ZIP).contains(&size){return None}
-        Some((key,json!({"version":v,"size":size,"preview":r["prerelease"]==true})))
+        // Release metadata can change the prompt only. The package still needs a valid signature.
+        let critical=r["prerelease"]==false&&r["name"].as_str().is_some_and(|s|s.starts_with("[security] "));
+        Some((key,json!({"version":v,"size":size,"preview":r["prerelease"]==true,"critical":critical})))
     }).max_by_key(|r|r.0).map(|r|r.1)
 }
 
@@ -357,6 +359,10 @@ mod tests{
         let mut list=[json!({"draft":false,"tag_name":"v1.0.10","prerelease":true,
             "assets":[asset(name),asset(&format!("{name}.sig"))]})];
         assert_eq!(available(&list,[1,0,9]).unwrap()["preview"],true);
+        list[0]["name"]=json!("[security] Gobro");
+        assert_eq!(available(&list,[1,0,9]).unwrap()["critical"],false);
+        list[0]["prerelease"]=json!(false);
+        assert_eq!(available(&list,[1,0,9]).unwrap()["critical"],true);
         assert!(available(&list,[1,0,10]).is_none());
         list[0]["assets"][0]["browser_download_url"]=json!("https://example.org/package");
         assert!(available(&list,[1,0,9]).is_none());

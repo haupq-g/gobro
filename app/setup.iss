@@ -1,11 +1,11 @@
 [Setup]
 AppName=Gobro
-AppVersion=0.1.48
+AppVersion=0.1.50
 DefaultDirName={localappdata}\Programs\Gobro
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 OutputDir=..
-OutputBaseFilename=Gobro-Setup-0.1.48
+OutputBaseFilename=Gobro-Setup-0.1.50
 SetupIconFile=icons\icon.ico
 UninstallDisplayIcon={app}\gobro.exe
 Compression=none
@@ -14,7 +14,7 @@ DisableProgramGroupPage=yes
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 [Files]
-Source: "{#Bundle}\gobro.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#Bundle}\gobro.exe"; DestDir: "{app}"
 Source: "ИНСТРУКЦИЯ.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "ui\Manrope-OFL.txt"; DestDir: "{app}"; Flags: ignoreversion
 [Tasks]

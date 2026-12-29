@@ -30,9 +30,13 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
           case 'nextTab':return ++next
           case 'private':case 'maximized':return false
           case 'portraits':window.scanned=true;await new Promise(r=>setTimeout(r,300));return ['nevermore','nevermore','antimage_persona1','furion','skeleton_king','sylph','dark_willow','armadillo']
-          case 'history':return [{title:'погода из истории',url:'https://example.org/'},
+          case 'history':
+            if(window.slowHistory)await new Promise(resolve=>window.finishHistory=resolve)
+            if(window.emptyHistory)return []
+            return [{title:'погода из истории',url:'https://example.org/'},
             {url:'https://www.google.com/search?q=космический+корабль'},
             {url:'https://search.brave.com/search?q=КОСМИЧЕСКИЙ+КОРАБЛЬ'},
+            {url:'https://yandex.ru/search/?text=билеты+на+самолёт'},
             {url:'https://example.org/search?q=космический+мусор'}]
           case 'frequent':return []
           default:return null
@@ -47,6 +51,10 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert.equal(await update.locator('#updateGet').textContent(),'Обновить')
     await update.getByText('Позже').click()
     assert(await update.isHidden())
+    await page.evaluate(()=>readyUpdate({version:'1.2.4',critical:true}))
+    assert(await update.locator('#updateLater').isHidden())
+    assert.equal(await update.locator('#updateGet').textContent(),'Перезапустить')
+    assert.match(await update.locator('#updateTitle').textContent(),/Обновление безопасности/)
     await page.evaluate(()=>{
       offerUpdate({version:'1.2.4',size:1000})
       updateProgress('download',370,1000)
@@ -98,11 +106,26 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
       }
       await input.fill('кораб')
       await search.waitForFunction(()=>hintList.firstChild?.value==='космический корабль')
+      await input.fill('кор кос')
+      assert.equal(await search.locator('#hint-0').textContent(),'космический корабль')
+      await input.fill('самол бил')
+      assert.equal(await search.locator('#hint-0').textContent(),'билеты на самолёт')
       await input.fill('космич')
       assert.equal(await search.locator('#suggestions').innerText().then(s=>s.toLowerCase().split('космический корабль').length),2)
       assert(!await search.locator('#suggestions').innerText().then(s=>s.includes('мусор')))
       await input.fill('новая библио')
       assert((await search.locator('#suggestions').innerText()).includes('новая библиотека'))
+      await input.fill('приготовить сыр')
+      assert.equal(await search.locator('#hint-0').textContent(),'как приготовить сырники')
+      await search.evaluate(()=>{closeHints();window.slowHistory=true})
+      await input.fill('кор кос')
+      await input.fill('пог')
+      await search.evaluate(()=>{window.finishHistory();window.slowHistory=false})
+      assert.equal(await search.locator('#hint-0').textContent(),'погода')
+      await search.evaluate(()=>{window.emptyHistory=true;return window.receive(0,{reset:'history'})})
+      await input.fill('кор кос')
+      assert(!await search.locator('#suggestions').textContent().then(s=>s.includes('космический корабль')))
+      await search.evaluate(()=>{window.emptyHistory=false})
       await input.fill('YouTube')
       await input.press('ArrowDown')
       assert.equal(await search.locator('#suggestions [aria-selected=true]').textContent(),'youtube music')

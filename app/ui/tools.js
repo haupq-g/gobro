@@ -379,6 +379,12 @@ async function loadAddons(){
     const row=toolRow(entry.name,(entry.enabled?'Включено':'Выключено'))
     row.title=entry.id
     const change=async action=>{await call(action,0,entry.id);await loadAddons()}
+    for(const [page,label] of [['popup','Открыть'],['options','Настройки']]){
+      if(!entry[page])continue
+      const button=toolButton(label,()=>call('addonOpen',0,{id:entry.id,page}))
+      button.disabled=!entry.enabled
+      row.append(button)
+    }
     row.append(toolButton(entry.enabled?'Отключить':'Включить',()=>change(entry.enabled?'addonDisable':'addonEnable')),
       removeButton(()=>change('addonRemove')))
     list.append(row)

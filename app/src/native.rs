@@ -186,6 +186,33 @@ fn audio_state(view:ICoreWebView2,app:&AppHandle,id:u32)->Result<()>{
         Ok(())
     }
 }
+pub fn restrict(v:&ICoreWebView2,extension:Option<String>)->Result<()>{
+ // SAFETY: invoked on the owning WebView thread before the first external navigation.
+ unsafe{
+    let mut t=0;
+    let settings=v.Settings()?;
+    settings.SetAreDefaultScriptDialogsEnabled(false)?;
+    settings.cast::<ICoreWebView2Settings8>()?.SetIsReputationCheckingRequired(true)?;
+    settings.SetAreHostObjectsAllowed(false)?;
+    settings.SetIsWebMessageEnabled(false)?;
+    settings.SetAreDevToolsEnabled(false)?;
+    settings.cast::<ICoreWebView2Settings4>()?.SetIsPasswordAutosaveEnabled(false)?;
+    settings.cast::<ICoreWebView2Settings4>()?.SetIsGeneralAutofillEnabled(false)?;
+    v.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&ServerCertificateErrorDetectedEventHandler::create(Box::new(|_,args|{
+        args.unwrap().SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)
+    })),&mut t)?;
+    v.cast::<ICoreWebView2_18>()?.add_LaunchingExternalUriScheme(&LaunchingExternalUriSchemeEventHandler::create(Box::new(|_,args|args.unwrap().SetCancel(true))),&mut t)?;
+    v.add_FrameNavigationStarting(&NavigationStartingEventHandler::create(Box::new(move|_,args|{
+        let a=args.unwrap();
+        let mut uri=PWSTR::null();
+        a.Uri(&mut uri)?;
+        if !crate::policy::frame_allowed(&take_pwstr(uri),extension.as_deref()){
+            a.SetCancel(true)?;
+        }
+        Ok(())
+    })),&mut t)
+ }
+}
 pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
  unsafe{
     keys(&c,app.clone(),format!("site{id}"))?;
@@ -257,18 +284,7 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
         send(&failed,id,json!({"processFailed":kind.0}));
         Ok(())
     })),&mut t)?;
-    let settings=v.Settings()?;
-    // External tabs never need the panel's native IPC bridge.
-    settings.SetAreHostObjectsAllowed(false)?;
-    settings.SetIsWebMessageEnabled(false)?;
-    settings.SetAreDefaultContextMenusEnabled(true)?;
-    settings.SetAreDevToolsEnabled(false)?;
-    settings.cast::<ICoreWebView2Settings4>()?.SetIsPasswordAutosaveEnabled(false)?;
-    settings.cast::<ICoreWebView2Settings4>()?.SetIsGeneralAutofillEnabled(false)?;
-    v.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(&ServerCertificateErrorDetectedEventHandler::create(Box::new(|_,args|{
-        args.unwrap().SetAction(COREWEBVIEW2_SERVER_CERTIFICATE_ERROR_ACTION_CANCEL)
-    })),&mut t)?;
-    v.cast::<ICoreWebView2_18>()?.add_LaunchingExternalUriScheme(&LaunchingExternalUriSchemeEventHandler::create(Box::new(|_,args|args.unwrap().SetCancel(true))),&mut t)?;
+    restrict(&v,None)?;
     v.cast::<ICoreWebView2_4>()?.add_FrameCreated(&FrameCreatedEventHandler::create(Box::new(|_,args|{
         let frame=args.unwrap().Frame()?.cast::<ICoreWebView2Frame3>()?;
         let mut t=0;

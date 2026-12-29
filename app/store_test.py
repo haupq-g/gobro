@@ -41,7 +41,16 @@ with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
         c.js("$('openAddons').click()")
         wait("sheet.open&&!$('addons').hidden")
         c.js("$('storeUrl').value='https://chromewebstore.google.com/detail/dark-reader/eimadpbcbfnmbkopoojfekhnkhdbieeh';$('storeInstall').click()")
-        install('Dark Reader')
-        print('PASS Chrome Web Store')
+        wait("!$('inspectAddon').hidden")
+        assert 'Dark Reader' in c.js("$('addonName').textContent")
+        c.js("$('installAddon').click()")
+        for _ in range(100):
+            if 'HTTP(S)' in c.js("$('problem').textContent"):break
+            time.sleep(.1)
+        else:raise AssertionError("Expected broad access to be rejected")
+        c.js("$('problem').textContent='';window.addons=null;call('addonList').then(v=>addons=v,say);true")
+        wait("!!window.addons")
+        assert all(item['id']!='eimadpbcbfnmbkopoojfekhnkhdbieeh' for item in c.js('window.addons'))
+        print('PASS signed store preview and broad permission rejection')
     finally:
         if c.p.poll() is None:c.stop()

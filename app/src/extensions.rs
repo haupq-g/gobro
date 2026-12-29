@@ -8,6 +8,7 @@ use std::{fs,io::{Cursor,Read},path::{Path,PathBuf},sync::Mutex};
 
 struct Package{ id:String, manifest:Value, bytes:Vec<u8> }
 static PENDING:Mutex<Option<Package>>=Mutex::new(None);
+static MANIFESTS:std::sync::LazyLock<Mutex<std::collections::HashMap<String,Value>>>=std::sync::LazyLock::new(Default::default);
 
 use crate::project::{create,project};
 
@@ -89,10 +90,80 @@ fn manifest(folder:&str)->Result<Value>{
     Ok(m)
 }
 
+fn page_url(id:&str,m:&Value,kind:&str)->Option<tauri::Url>{
+    let path=match kind{
+        "popup"=>m["action"]["default_popup"].as_str().filter(|s|!s.is_empty())
+            .or_else(||m["side_panel"]["default_path"].as_str()),
+        "options"=>m["options_ui"]["page"].as_str().or_else(||m["options_page"].as_str()),
+        _=>None
+    }?;
+    if path.is_empty(){return None}
+    let url=tauri::Url::parse(&format!("chrome-extension://{id}/")).ok()?.join(path).ok()?;
+    (url.scheme()=="chrome-extension"&&url.host_str()==Some(id)&&url.username().is_empty()&&url.password().is_none()&&url.port().is_none()).then_some(url)
+}
+
+fn installed_manifest(profile:&Path,id:&str)->Option<Value>{
+    if let Some(m)=MANIFESTS.lock().unwrap().get(id){return Some(m.clone())}
+    // shortcut: WebView2 has no manifest API; revisit if its profile format changes.
+    for name in ["Preferences","Secure Preferences"]{
+        let Some(prefs)=fs::read(profile.join(name)).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()) else{continue};
+        let entry=&prefs["extensions"]["settings"][id];
+        if let Some(folder)=entry["path"].as_str()
+            && let Ok(m)=manifest(folder){return Some(m)}
+        if entry["manifest"].is_object(){return Some(entry["manifest"].clone())}
+    }
+    None
+}
+
+fn open_page(panel:&Webview,id:&str,m:&Value,kind:&str)->Result<()>{
+    let url=page_url(id,m,kind).ok_or("У расширения нет такой страницы")?;
+    let label=format!("addon-{id}-{kind}");
+    if let Some(w)=panel.app_handle().get_webview_window(&label){
+        w.unminimize()?;
+        w.set_focus()?;
+        return Ok(())
+    }
+    let host=id.to_owned();
+    let window=tauri::WebviewWindowBuilder::new(panel.app_handle(),label,tauri::WebviewUrl::External("about:blank".parse()?))
+        .additional_browser_args(crate::browser_args())
+        .title("Расширение Gobro").inner_size(480.,640.).min_inner_size(320.,240.)
+        .data_directory(panel.state::<PathBuf>().join("Sites")).browser_extensions_enabled(true)
+        .on_navigation(move|url|url.as_str()=="about:blank"||(url.scheme()=="chrome-extension"&&url.host_str()==Some(host.as_str())))
+        .on_download(|_,_|false).on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
+        .build()?;
+    let id=id.to_owned();
+    let (tx,rx)=mpsc::channel();
+    // SAFETY: the controller is accessed only on its owning thread.
+    window.with_webview(move|wv|{
+        let result=unsafe{wv.controller().CoreWebView2()}.and_then(|v|crate::native::restrict(&v,Some(id)));
+        let _=tx.send(result);
+    })?;
+    if let Err(e)=rx.recv()?{
+        window.close()?;
+        return Err(e.into())
+    }
+    window.navigate(url)?;
+    Ok(())
+}
+
+#[test]
+fn extension_pages(){
+    let id="abcdefghijklmnopabcdefghijklmnop";
+    let m=json!({"action":{"default_popup":"ui/popup.html"},"options_ui":{"page":"options.html"}});
+    assert_eq!(page_url(id,&m,"popup").unwrap().as_str(),format!("chrome-extension://{id}/ui/popup.html"));
+    assert!(page_url(id,&m,"options").is_some());
+    assert!(page_url(id,&json!({}),"popup").is_none());
+    assert!(page_url(id,&json!({"side_panel":{"default_path":"panel.html"}}),"popup").is_some());
+    for path in ["https://example.org/","//other/popup.html","javascript:alert(1)","file:///C:/test",""]{
+        assert!(page_url(id,&json!({"action":{"default_popup":path}}),"popup").is_none());
+    }
+}
+
 pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
     let mut folder=value["folder"].as_str().unwrap_or_default().to_owned();
     if action=="addonCreate"{return create(&folder,&value)}
     if action=="addonStore"{return download(value.as_str().unwrap_or_default())}
+    if action=="addonInstall"{crate::policy::permissions(&value["manifest"])?;}
     if action=="addonInstall"&&let Some(id)=value["store"].as_str(){
         let p=PENDING.lock().unwrap().take().filter(|p|p.id==id&&p.manifest==value["manifest"])
             .ok_or("Повторите проверку пакета")?;
@@ -104,20 +175,38 @@ pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
     }
     let view=panel.get_webview(&format!("extensions-{}",panel.window().label())).ok_or("Снова откройте расширения")?;
     let (tx,rx)=mpsc::channel();
+    let opening=action=="addonOpen";
+    let requested=value.clone();
     let action=action.to_owned();
+    let host_panel=panel.clone();
     view.with_webview(move|wv|unsafe{
         let start=||->windows::core::Result<()>{
             let profile=wv.controller().CoreWebView2()?.cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile7>()?;
+            let mut profile_path=PWSTR::null();
+            profile.ProfilePath(&mut profile_path)?;
+            let profile_path=PathBuf::from(take_pwstr(profile_path));
             if action=="addonInstall"{
+                let m=value["manifest"].clone();
+                let tx=tx.clone();
                 return profile.AddBrowserExtension(&HSTRING::from(folder),
                     &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move|hr,ext|{
-                        if hr.is_ok()&&ext.is_some(){let _=tx.send(Value::Null);}
+                        let result=(||->Result<Value>{
+                            hr?;
+                            let ext=ext.ok_or("WebView2 не вернул расширение")?;
+                            let mut id=PWSTR::null();
+                            ext.Id(&mut id)?;
+                            MANIFESTS.lock().unwrap().insert(take_pwstr(id),m.clone());
+                            Ok(Value::Null)
+                        })();
+                        let _=tx.send(result.map_err(|e|e.to_string()));
                         Ok(())
                     })))
             }
+            let tx=tx.clone();
             profile.GetBrowserExtensions(&ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move|hr,list|{
+                let result=(||->Result<Option<Value>>{
                 hr?;
-                let Some(list)=list else{return Ok(())};
+                let list=list.ok_or("WebView2 не вернул список расширений")?;
                 let mut count=0;
                 list.Count(&mut count)?;
                 let mut rows=Vec::new();
@@ -128,30 +217,56 @@ pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
                     let id=take_pwstr(id);
                     // WebView2 also enumerates its own clipboard and PDF components.
                     if matches!(id.as_str(),"dgiklkfkllikcanfonkcabmbdfmgleag"|"mhjfbmdgcfjbbpaeojofohoefgiehjai"){continue}
+                    let mut enabled=BOOL::default();
+                    ext.IsEnabled(&mut enabled)?;
                     if action=="addonList"{
                         let mut name=PWSTR::null();
-                        let mut enabled=BOOL::default();
                         ext.Name(&mut name)?;
-                        ext.IsEnabled(&mut enabled)?;
-                        rows.push(json!({"name":take_pwstr(name),"id":id,"enabled":enabled.as_bool()}));
-                    }else if value==id{
+                        let m=installed_manifest(&profile_path,&id).unwrap_or(Value::Null);
+                        rows.push(json!({"name":take_pwstr(name),"id":id,"enabled":enabled.as_bool(),
+                            "popup":page_url(&id,&m,"popup").is_some(),"options":page_url(&id,&m,"options").is_some()}));
+                    }else if value==id||(action=="addonOpen"&&value["id"]==id){
+                        if matches!(action.as_str(),"addonEnable"|"addonOpen"){
+                            let m=installed_manifest(&profile_path,&id).ok_or("Не найден manifest.json расширения")?;
+                            crate::policy::permissions(&m)?;
+                            if action=="addonOpen"{
+                                if !enabled.as_bool(){return Err("Сначала включите расширение".into())}
+                                return Ok(Some(m))
+                            }
+                        }
+                        for kind in ["popup","options"]{
+                            if let Some(w)=host_panel.app_handle().get_webview_window(&format!("addon-{id}-{kind}")){w.close()?;}
+                        }
+                        let tx=tx.clone();
                         let done=Box::new(move|hr:windows::core::Result<()>|{
-                            hr?;
-                            let _=tx.send(Value::Null);
+                            let _=tx.send(hr.map(|_|Value::Null).map_err(|e|e.to_string()));
                             Ok(())
                         });
-                        return match action.as_str(){
+                        match action.as_str(){
                             "addonRemove"=>ext.Remove(&BrowserExtensionRemoveCompletedHandler::create(done)),
                             "addonEnable"|"addonDisable"=>ext.Enable(action=="addonEnable",&BrowserExtensionEnableCompletedHandler::create(done)),
-                            _=>Ok(())
-                        }
+                            _=>return Err("Неизвестное действие расширения".into())
+                        }?;
+                        return Ok(None)
                     }
                 }
-                if action=="addonList"{let _=tx.send(Value::Array(rows));}
+                if action=="addonList"{Ok(Some(Value::Array(rows)))}else{Err("Расширение не найдено".into())}
+                })();
+                match result{
+                    Ok(Some(value))=>{let _=tx.send(Ok(value));}
+                    Err(e)=>{let _=tx.send(Err(e.to_string()));}
+                    _=>{}
+                }
                 Ok(())
             })))
         };
-        let _=start();
+        if let Err(e)=start(){let _=tx.send(Err(e.to_string()));}
     })?;
-    rx.recv_timeout(Duration::from_secs(15)).map_err(|_|"WebView2 не подтвердил действие. Обновите список и проверьте расширение".into())
+    let result=rx.recv_timeout(Duration::from_secs(15)).map_err(|_|"WebView2 не подтвердил действие. Обновите список и проверьте расширение")??;
+    if opening{
+        // WebView2 window creation must run outside its COM callback to avoid a deadlock.
+        open_page(panel,requested["id"].as_str().unwrap_or_default(),&result,requested["page"].as_str().unwrap_or_default())?;
+        return Ok(Value::Null)
+    }
+    Ok(result)
 }

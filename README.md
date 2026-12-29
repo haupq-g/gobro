@@ -4,11 +4,17 @@
 
 Браузер с пиксельной новой вкладкой. Выберите героя, поставьте на фон своё видео и соберите любимые сайты в инвентаре под строкой поиска.
 
-### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.48/Gobro-Setup-0.1.48.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.48/gobro-0.1.48-win64.zip)
+### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.50/Gobro-Setup-0.1.50.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.50/gobro-0.1.50-win64.zip)
 
-**0.1.48** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.48) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.48/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
+**0.1.50** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.50) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.50/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
 
 **Скачали через Code → Download ZIP?** Распакуйте архив целиком, откройте папку `gobro-main` и запустите `gobro.exe`. Для запуска нужны Windows x64 и WebView2.
+
+## Что нового в 0.1.50
+
+Усилена защита вкладок и окон расширений. При установке и повторном включении Gobro отклоняет расширения с доступом ко всем сайтам, cookies или списку вкладок. Проверьте ранее включённые расширения вручную. В панели можно открыть интерфейс и настройки совместимых расширений.
+
+[Изменения и ограничения защиты](SECURITY-REVIEW.md) · [Описание выпуска](RELEASE.md)
 
 ## Что нового в 0.1.48
 

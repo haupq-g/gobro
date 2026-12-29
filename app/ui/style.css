@@ -505,7 +505,7 @@ svg.glyph{
 #addons #addonList{margin:4px 0 14px;max-height:32vh;overflow:auto;scrollbar-width:thin}
 #addons #addonList:not(:has(.toolRow)){padding:12px 14px;background:var(--input);border-radius:8px}
 #addons .toolRow:first-child{border:0}
-#addons .toolRow>div{min-width:90px}
+#addons .toolRow>div{min-width:90px;flex-basis:100%}
 #addons #addonList+.row>button{flex:auto}
 #addons #storeForm{margin-bottom:0}
 #transferGuide ol{padding:0;list-style:none;counter-reset:step}

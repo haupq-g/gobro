@@ -86,10 +86,7 @@ impl Rules{
     }
 }
 
-pub fn allowed(u:&Url)->bool{
-    matches!(u.scheme(),"http"|"https") && u.username().is_empty() && u.password().is_none()
-    && u.host_str().is_some_and(|h| !matches!(h.trim_end_matches('.'),"tauri.localhost"|"ipc.localhost"|"asset.localhost"))
-}
+pub use crate::policy::allowed;
 fn template(s:&str)->bool{
     let Some((before,_))=s.split_once("{q}") else{return false};
     s.matches("{q}").count()==1 && before.contains('?') && !before.contains('#') &&

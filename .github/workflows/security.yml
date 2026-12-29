@@ -1,0 +1,32 @@
+name: Browser security
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: app
+jobs:
+  dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo +stable install --locked cargo-audit cargo-deny
+      - run: cargo +stable audit
+      - run: cargo +stable deny --locked check
+        if: success() || failure()
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal
+      - run: cargo +stable install --locked cargo-fuzz
+      - run: cargo +nightly fuzz run policy -- -max_total_time=60

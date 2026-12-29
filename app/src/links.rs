@@ -45,6 +45,10 @@ fn external_links() -> Result<()> {
         assert!(take(&dir)?.is_none());
     }
     fs::remove_dir(dir.join("incoming-links"))?;
+    let marker=dir.join("default-browser-prompted");
+    fs::write(&marker,b"1")?;
+    offer_default(windows::Win32::Foundation::HWND::default(),&dir)?;
+    fs::remove_file(marker)?;
     fs::remove_dir(dir)?;
     Ok(())
 }
@@ -84,5 +88,27 @@ pub fn register() -> Result<()> {
         put(&format!(r"{caps}\URLAssociations"), scheme, "Gobro.LocalHTML")?;
     }
     put(r"Software\RegisteredApplications", "Gobro.Local", &caps)?;
+    Ok(())
+}
+
+pub fn offer_default(hwnd: windows::Win32::Foundation::HWND, dir: &Path) -> Result<()> {
+    use winreg::{RegKey, enums::HKEY_CURRENT_USER};
+    use windows::{core::HSTRING, Win32::{UI::{Shell::ShellExecuteW, WindowsAndMessaging::{MessageBoxW, MB_YESNO, MB_ICONQUESTION, IDYES, SW_SHOWNORMAL}}}};
+    let marker = dir.join("default-browser-prompted");
+    if marker.try_exists()? { return Ok(()) }
+    register()?;
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let selected = ["http", "https"].iter().all(|scheme| {
+        hkcu.open_subkey(format!(r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\{scheme}\UserChoice"))
+            .and_then(|k| k.get_value::<String,_>("ProgId")).is_ok_and(|id| id == "Gobro.LocalHTML")
+    });
+    if !selected && unsafe { MessageBoxW(Some(hwnd),
+        &HSTRING::from("Сделать Gobro браузером по умолчанию?\n\nОткроются параметры Windows. В Windows 10 выберите Gobro в разделе «Веб-браузер», в Windows 11 нажмите «По умолчанию» для Gobro."),
+        &HSTRING::from("Браузер по умолчанию"), MB_YESNO | MB_ICONQUESTION) } == IDYES {
+        let opened = unsafe { ShellExecuteW(Some(hwnd), &HSTRING::from("open"),
+            &HSTRING::from("ms-settings:defaultapps?registeredAppUser=Gobro.Local"), None, None, SW_SHOWNORMAL) };
+        if opened.0 as isize <= 32 { return Err("Не удалось открыть параметры Windows".into()) }
+    }
+    fs::write(marker, b"1")?;
     Ok(())
 }

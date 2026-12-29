@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions),windows_subsystem="windows")]
 mod data;
+mod policy;
 mod links;
 mod store;
 use store::Database;
@@ -229,6 +230,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let first=existing.is_err();
             let v=if let Ok(v)=existing{v}else{
                 let b=WebviewBuilder::new(&label,WebviewUrl::External("about:blank".parse()?))
+                    .additional_browser_args(browser_args())
                     .data_directory(dir.join(if private{"PrivateSites"}else{"Sites"}))
                     .browser_extensions_enabled(!private)
                     .initialization_script(SITE_FONT.as_str())
@@ -269,6 +271,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let name=format!("extensions-{}",w.label());
             if app.get_webview(&name).is_none(){
                 let b=WebviewBuilder::new(&name,WebviewUrl::External("about:blank".parse()?))
+                    .additional_browser_args(browser_args())
                     .data_directory(dir.join("Sites")).browser_extensions_enabled(true)
                     .on_navigation(|u|u.as_str()=="about:blank")
                     .on_download(|_,_|false).on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny);
@@ -490,6 +493,7 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
     let suffix=if n==0{String::new()}else{n.to_string()};
     let w=tauri::window::WindowBuilder::new(app,format!("main{suffix}")).visible(n==0).focused(n==0).title(if private{"gobro · Приватное окно"}else{"gobro"}).decorations(false).inner_size(1140.,740.).min_inner_size(500.,390.).build()?;
     let b=WebviewBuilder::new(panel_name(&w),WebviewUrl::External(PANEL.parse()?))
+        .additional_browser_args(browser_args())
         .data_directory(dir.join("Panel"))
         .incognito(private)
         .disable_drag_drop_handler()
@@ -512,6 +516,7 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
         forms.SetIsPasswordAutosaveEnabled(false).unwrap();
         forms.SetIsGeneralAutofillEnabled(false).unwrap();
         s.SetAreHostObjectsAllowed(false).unwrap();
+        s.SetAreDefaultScriptDialogsEnabled(false).unwrap();
         s.SetAreDefaultContextMenusEnabled(true).unwrap();
         s.SetAreDevToolsEnabled(false).unwrap();
         s.SetIsZoomControlEnabled(false).unwrap();
@@ -541,7 +546,7 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
             WINDOWS.with_borrow_mut(|m|{m.remove(win.label());});
             // A pending transfer or preloaded panel must never keep the profile locked.
             let others=win.windows();
-            if !others.values().any(|other|other.label()!=win.label()&&other.is_visible().unwrap_or(true)){
+            if !others.values().any(|other|other.label()!=win.label()&&other.label().starts_with("main")&&other.is_visible().unwrap_or(true)){
                 if let Some(db)=win.try_state::<Database>()&&let Ok(db)=db.lock(){
                     let _=store::save(&db,"dirty",&json!(false));
                 }
@@ -560,7 +565,21 @@ fn startup_error(message:&str)->!{
     unsafe{let _=MessageBoxW(None,&HSTRING::from(message),&HSTRING::from("gobro"),MB_ICONERROR);}
     std::process::exit(1)
 }
+// Wry's default arguments disable SmartScreen. Override them for every profile.
+fn browser_args()->&'static str{
+    if std::env::var_os("GOBRO_JITLESS").as_deref()==Some(std::ffi::OsStr::new("1")){
+        "--site-per-process --js-flags=--jitless"
+    }else{
+        "--site-per-process"
+    }
+}
+
 fn main(){
+    use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories,LOAD_LIBRARY_SEARCH_DEFAULT_DIRS};
+    // SAFETY: set the process search path once, before starting WebView2 or worker threads.
+    if let Err(e)=unsafe{SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS)}{
+        startup_error(&e.to_string())
+    }
     if std::env::args().nth(1).as_deref()==Some("--register-browser"){
         if let Err(e)=links::register(){startup_error(&e.to_string())}
         return
@@ -605,6 +624,9 @@ fn main(){
         }
         app.manage(dir.clone());
         let w=browser_window(app.handle(),0,None)?;
+        if !cfg!(debug_assertions) && !private && std::env::var_os("GOBRO_QA_ID").is_none(){
+            if let Err(e)=links::offer_default(w.hwnd()?,&dir){eprintln!("Gobro default browser: {e}")}
+        }
         #[cfg(not(debug_assertions))]
         let _=w;
         #[cfg(debug_assertions)]
