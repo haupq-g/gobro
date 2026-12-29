@@ -4,14 +4,22 @@
 
 Браузер с пиксельной новой вкладкой. Выберите героя, поставьте на фон своё видео и соберите любимые сайты в инвентаре под строкой поиска.
 
-### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.45/Gobro-Setup-0.1.45.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.45/gobro-0.1.45-win64.zip)
+### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.46/Gobro-Setup-0.1.46.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.46/gobro-0.1.46-win64.zip)
 
-**0.1.45** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.45) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.45/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
+**0.1.46** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.46) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.46/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
 
 Запустите установщик или распакуйте ZIP и откройте `gobro.exe`.
 
 > [!WARNING]
 > Это предварительная версия. Не используйте её для чувствительных данных. ZIP и установщик имеют отдельные подписи Ed25519. Установщик и EXE без подписи Authenticode.
+
+## Что нового в 0.1.46
+
+На HTTPS-сайтах при входе и регистрации нажмите на поле логина или пароля. Выберите сохранённый аккаунт мышью или стрелками и Enter. На странице регистрации Gobro вставляет данные только после выбора. Escape закрывает список.
+
+Начиная с 0.1.46, если отложить обновление, Gobro скачает его через 24 часа после первого уведомления или при следующей проверке, если браузер был закрыт. После проверки подписи нажмите «Перезапустить», когда будете готовы.
+
+Для перехода на 0.1.46 нажмите «Обновить» в обычном окне Gobro или скачайте установщик либо ZIP.
 
 ## Обновление кликера
 
