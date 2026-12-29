@@ -1,14 +1,88 @@
-# Gobro для Windows
+![Gobro](gobro-banner.svg)
 
-## [Скачать Gobro 0.1.39 для Windows x64](https://github.com/haupq-g/gobro/releases/download/v0.1.39/Gobro-Setup-0.1.39.exe)
+# Gobro для Windows x64
 
-Запустите установщик или [скачайте ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.39/gobro-0.1.39-win64.zip), распакуйте его и откройте `gobro.exe`.
+Браузер с пиксельной новой вкладкой. Выберите героя, поставьте на фон своё видео и соберите любимые сайты в инвентаре под строкой поиска.
 
-[Страница выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.39) · [Инструкция](app/ИНСТРУКЦИЯ.txt) · [Проверки и SHA-256](RELEASE.md) · [Все версии](https://github.com/haupq-g/gobro/releases)
+### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.43/Gobro-Setup-0.1.43.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.43/gobro-0.1.43-win64.zip)
 
-Браузер для Windows x64 на Rust, Tauri и Microsoft Edge WebView2. На новой вкладке можно выбрать портрет героя, настроить пиксельный фон и собрать инвентарь из своих ссылок.
+**0.1.43** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.43) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.43/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
 
-Предварительный выпуск. ZIP подписан Ed25519. Установщик и EXE без Authenticode. Полная приёмка ещё идёт. Не используйте сборку для чувствительных данных.
+Запустите установщик или распакуйте ZIP и откройте `gobro.exe`.
+
+> [!WARNING]
+> Это предварительная версия. Не используйте её для чувствительных данных. ZIP подписан Ed25519. Установщик и EXE без подписи Authenticode.
+
+## Настройте новую вкладку
+
+- **Быстрые ссылки.** Нажмите ☆ в адресной строке, чтобы добавить сайт под строку поиска. Нажмите ещё раз, чтобы убрать его.
+- **Фон и погода.** Выберите фото или видео в разделе «Мои фоны», настройте кадр и добавьте снег, дождь, листопад или звездопад.
+- **Темы окна.** Зарабатывайте монеты в играх и открывайте темы «Графит», «Янтарь» и «Терминал».
+
+## Перенос вкладок
+
+Потяните вкладку вниз, чтобы открыть её в отдельном окне. Подведите её к ряду вкладок другого окна gobro, чтобы вернуть в ряд. Можно повторять жест, удерживая кнопку мыши.
+
+## Работа с браузером
+
+| Клавиши | Действие |
+| --- | --- |
+| Ctrl+L | Выделить адрес |
+| Ctrl+T | Открыть вкладку |
+| Ctrl+1…8 | Перейти к вкладке по номеру |
+| Ctrl+9 | Перейти к последней вкладке |
+| Ctrl+Tab | Переключить вкладку |
+| Ctrl+Shift+T | Восстановить закрытую вкладку |
+| Ctrl+W | Закрыть вкладку |
+
+Профиль хранится в `%LOCALAPPDATA%\local.gobro.browser`. Перед ручным обновлением закройте все окна и сделайте резервную копию этой папки. При запуске новой версии используется тот же профиль.
+
+Об ошибках можно сообщить в [Issues](https://github.com/haupq-g/gobro/issues). Укажите версии Gobro, Windows и WebView2, шаги воспроизведения и ожидаемый результат. Не прикладывайте профиль, историю, cookie и личные адреса.
+
+## Сборка из исходников
+
+Gobro использует Rust, Tauri и Microsoft Edge WebView2.
+
+Понадобятся Windows x64, Visual Studio Build Tools с C++ и Windows SDK, Rust MSVC через rustup и WebView2. Версия Rust указана в [rust-toolchain.toml](app/rust-toolchain.toml). Команды для PowerShell из корня репозитория
+
+```powershell
+Set-Location app
+cargo test --locked --target-dir ../probe/target
+cargo build --locked --target-dir ../probe/target
+$env:RUSTFLAGS = "--remap-path-prefix=$HOME=/build"
+cargo build --release --locked --target-dir ../probe/public
+New-Item -ItemType Directory -Force ../probe/target/package
+Copy-Item ../probe/public/release/gobro.exe, ИНСТРУКЦИЯ.txt, ui/Manrope-OFL.txt ../probe/target/package
+```
+
+Исполняемый файл будет в `probe/target/package`. Для проверки распакованного релиза вместо сборки можно положить содержимое ZIP в этот же каталог.
+
+## Проверки
+
+Запускайте из `app` на свободном рабочем столе. Тесты управляют окнами, вводом и фокусом. Нужен Python 3.11 или новее. Для проверки TLS нужен OpenSSL, для тестового ролика — FFmpeg. Сравнительные замеры требуют установленного Brave.
+
+```powershell
+New-Item -ItemType Directory -Force gen
+ffmpeg -v error -y -f lavfi -i testsrc2=size=320x180:rate=15 -t 5 -c:v libvpx -deadline realtime gen/sample.webm
+python runtime_test.py --release
+python search_test.py
+python background_test.py
+python passwords_test.py
+python autofill_test.py
+python release_regression.py
+python release_menus.py
+python release_local.py
+python release_migration.py
+python release_policy.py
+python release_pages.py gobro
+```
+
+## Ресурсы
+
+Шрифт Manrope распространяется по [SIL Open Font License](app/ui/Manrope-OFL.txt). Dota 2 и связанные с ней изображения принадлежат Valve. Gobro — независимый проект, не связанный с Valve или Brave.
+
+<details>
+<summary>Архив изменений до 0.1.39 включительно</summary>
 
 ## Что нового в 0.1.39
 
@@ -130,62 +204,4 @@ Gobro теперь скачивает установщики, ZIP, JAR и дру
 - Звезда открывает веб-чат Brave Ask. Запросы обрабатывает внешний сервис.
 - Обновлены SQLite и библиотека ZIP, ограничен доступ внешних вкладок к функциям приложения.
 
-## Перенос вкладок
-
-Потяните вкладку вниз, чтобы открыть её в отдельном окне. Подведите её к ряду вкладок другого окна gobro, чтобы вернуть в ряд. Можно повторять жест, удерживая кнопку мыши.
-
-## Работа с браузером
-
-| Клавиши | Действие |
-| --- | --- |
-| Ctrl+L | Выделить адрес |
-| Ctrl+T | Открыть вкладку |
-| Ctrl+1…8 | Перейти к вкладке по номеру |
-| Ctrl+9 | Перейти к последней вкладке |
-| Ctrl+Tab | Переключить вкладку |
-| Ctrl+Shift+T | Восстановить закрытую вкладку |
-| Ctrl+W | Закрыть вкладку |
-
-Профиль хранится в `%LOCALAPPDATA%\local.gobro.browser`. Перед ручным обновлением закройте все окна и сделайте резервную копию этой папки. При запуске новой версии используется тот же профиль.
-
-Об ошибках можно сообщить в [Issues](https://github.com/haupq-g/gobro/issues). Укажите версии Gobro, Windows и WebView2, шаги воспроизведения и ожидаемый результат. Не прикладывайте профиль, историю, cookie и личные адреса.
-
-## Сборка из исходников
-
-Понадобятся Windows x64, Visual Studio Build Tools с C++ и Windows SDK, Rust MSVC через rustup и WebView2. Версия Rust указана в [rust-toolchain.toml](app/rust-toolchain.toml). Команды для PowerShell из корня репозитория
-
-```powershell
-Set-Location app
-cargo test --locked --target-dir ../probe/target
-cargo build --locked --target-dir ../probe/target
-$env:RUSTFLAGS = "--remap-path-prefix=$HOME=/build"
-cargo build --release --locked --target-dir ../probe/public
-New-Item -ItemType Directory -Force ../probe/target/package
-Copy-Item ../probe/public/release/gobro.exe, ИНСТРУКЦИЯ.txt, ui/Manrope-OFL.txt ../probe/target/package
-```
-
-Исполняемый файл будет в `probe/target/package`. Для проверки распакованного релиза вместо сборки можно положить содержимое ZIP в этот же каталог.
-
-## Проверки
-
-Запускайте из `app` на свободном рабочем столе. Тесты управляют окнами, вводом и фокусом. Нужен Python 3.11 или новее. Для проверки TLS нужен OpenSSL, для тестового ролика — FFmpeg. Сравнительные замеры требуют установленного Brave.
-
-```powershell
-New-Item -ItemType Directory -Force gen
-ffmpeg -v error -y -f lavfi -i testsrc2=size=320x180:rate=15 -t 5 -c:v libvpx -deadline realtime gen/sample.webm
-python runtime_test.py --release
-python search_test.py
-python background_test.py
-python passwords_test.py
-python autofill_test.py
-python release_regression.py
-python release_menus.py
-python release_local.py
-python release_migration.py
-python release_policy.py
-python release_pages.py gobro
-```
-
-## Ресурсы
-
-Шрифт Manrope распространяется по [SIL Open Font License](app/ui/Manrope-OFL.txt). Dota 2 и связанные с ней изображения принадлежат Valve. Gobro — независимый проект, не связанный с Valve или Brave.
+</details>

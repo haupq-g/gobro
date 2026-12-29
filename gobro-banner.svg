@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 84" shape-rendering="crispEdges">
+  <title>Gobro</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#10142d"/><stop offset=".52" stop-color="#634570"/><stop offset="1" stop-color="#ff995f"/>
+    </linearGradient>
+    <path id="pine" d="M0 0h1v3h1v3h1v2H2v2h2v3H3v2h2v3H1v4H0v-4h-4v-3h2v-2h-1v-3h2V8h-1V6h1V3h1z"/>
+    <path id="star" d="M0 0h1v2h2v1H1v2H0V3h-2V2h2z"/>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h320v84H0z"/>
+  <g fill="#ffe5b6">
+    <use href="#star" x="41" y="24"/><use href="#star" x="199" y="12"/><use href="#star" x="298" y="16"/>
+    <path d="M14 11h1v1h-1zM72 16h1v1h-1zM57 39h1v1h-1zM93 8h1v1h-1zM175 19h1v1h-1zM224 28h1v1h-1zM268 8h1v1h-1zM310 34h1v1h-1z"/>
+    <path d="M250 23h12v2h4v3h3v4h2v12h-2v4h-3v3h-4v2h-12v-2h-4v-3h-3v-4h-2V32h2v-4h3v-3h4z"/>
+  </g>
+  <path fill="#ed9679" d="M229 40h26v2h-26zM260 45h28v2h-28zM211 50h58v2h-58z"/>
+  <path fill="#493758" d="M0 38h12v5h9v5h10v5h7v5h18v-4h11v-4h8v5h9v5h12v6h93v-5h13v-5h9v-4h7v4h7v4h16v-4h14v-5h10v-4h9v-6h8v-5h6v5h8v5h24v38H0z"/>
+  <path fill="#252342" d="M0 50h30v6h14v6h20v4h21v5h40v4h53v-4h27v-4h22v-4h35v-5h15v-5h16v-4h27v35H0z"/>
+  <g fill="#101426">
+    <path d="M0 59h28v6h15v5h17v4h24v4h31v3h87v-3h28v-4h19v-4h23v-5h18v-5h30v24H0z"/>
+    <use href="#pine" transform="translate(9 17) scale(2.4)"/><use href="#pine" transform="translate(25 36) scale(1.6)"/>
+    <use href="#pine" x="36" y="48"/><use href="#pine" x="56" y="55"/>
+    <use href="#pine" x="263" y="52"/><use href="#pine" transform="translate(283 39) scale(1.5)"/>
+    <use href="#pine" x="295" y="44"/><use href="#pine" transform="translate(311 20) scale(2.2)"/>
+  </g>
+  <g transform="translate(78 16) scale(5)" fill="#fff5dc">
+    <g fill-rule="evenodd">
+    <path d="M1 2h4v6H4v1H0V8h4V7H1V6H0V3h1zm0 1v3h3V3z"/>
+    <path id="o" d="M7 2h3v1h1v3h-1v1H7V6H6V3h1zm0 1v3h3V3z"/>
+    <path d="M12 0h1v2h3v1h1v3h-1v1h-4zm1 3v3h3V3z"/>
+    <path d="M18 2h1v1h1V2h3v1h-3v1h-1v3h-1z"/>
+    <use href="#o" x="18"/>
+  </g>
+
+  </g>
+</svg>
