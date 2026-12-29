@@ -124,8 +124,9 @@ fn open_page(panel:&Webview,id:&str,m:&Value,kind:&str)->Result<()>{
         return Ok(())
     }
     let host=id.to_owned();
-    let window=tauri::WebviewWindowBuilder::new(panel.app_handle(),label,tauri::WebviewUrl::External("about:blank".parse()?))
-        .additional_browser_args(crate::browser_args())
+    let b=tauri::WebviewWindowBuilder::new(panel.app_handle(),label,tauri::WebviewUrl::External("about:blank".parse()?));
+    let b=if *crate::update::LEGACY_HANDOFF{b}else{b.additional_browser_args(crate::browser_args())};
+    let window=b
         .title("Расширение Gobro").inner_size(480.,640.).min_inner_size(320.,240.)
         .data_directory(panel.state::<PathBuf>().join("Sites")).browser_extensions_enabled(true)
         .on_navigation(move|url|url.as_str()=="about:blank"||(url.scheme()=="chrome-extension"&&url.host_str()==Some(host.as_str())))

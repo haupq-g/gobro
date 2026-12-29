@@ -320,12 +320,20 @@ fn resume_id()->Option<(String,bool)>{
     (id.len()==64&&id.bytes().all(|b|b.is_ascii_hexdigit())).then_some((id,rollback))
 }
 
+// The old updater holds its WebView2 environment until we signal readiness.
+// WebView2 rejects different options for the same live profile (0x8007139F).
+pub static LEGACY_HANDOFF:std::sync::LazyLock<bool>=std::sync::LazyLock::new(||{
+    let Some((id,false))=resume_id() else{return false};
+    let Ok(exe)=env::current_exe() else{return false};
+    file_version(&exe.with_file_name(format!("gobro-{id}.bak"))).is_ok_and(|v|v<[0,1,50])
+});
+
 pub fn resume(dir:&Path)->Result<Value>{
     let Some((id,rollback))=resume_id() else{return Ok(Value::Null)};
     let data=fs::read(dir.join(format!("resume-{id}")))?;
     let windows:Vec<Value>=serde_json::from_slice(&vault::dpapi(&data,false)?)?;
     for win in &windows{store::snapshot(win)?;}
-    Ok(json!({"windows":windows,"version":VERSION,"rollback":rollback}))
+    Ok(json!({"windows":windows,"version":VERSION,"rollback":rollback,"legacy":*LEGACY_HANDOFF}))
 }
 
 pub fn ready(dir:&Path)->Result<()>{

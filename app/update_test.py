@@ -170,8 +170,16 @@ with tempfile.TemporaryDirectory(dir=probe) as tmp, ThreadingHTTPServer(('127.0.
     sign=['node',src/'sign-update.cjs']
     signing=dict(os.environ,GOBRO_SIGN_PASSWORD=secrets.token_hex(32))
     sp.run(sign+['init',key],env=signing,check=True)
+    # Test the options used before 0.1.50 as well as an ordinary upgrade.
+    if os.environ.get('GOBRO_TEST_LEGACY'):
+        replace(update,'let Some((id,false))=resume_id() else{return false};','let Some((id,false))=resume_id() else{return true};')
+        for file in ['Cargo.toml','Cargo.lock','setup.iss']:
+            replace(src/file,old,'0.1.48')
+        old='0.1.48'
     build(root/'old')
     original=(root/'old/gobro.exe').read_bytes()
+    if os.environ.get('GOBRO_TEST_LEGACY'):
+        replace(update,'let Some((id,false))=resume_id() else{return true};','let Some((id,false))=resume_id() else{return false};')
     replace(src/'Cargo.toml','version = "'+old+'"','version = "'+new+'"')
     replace(src/'Cargo.lock','name = "gobro"\nversion = "'+old+'"','name = "gobro"\nversion = "'+new+'"')
     replace(src/'src/main.rs','fn main(){','fn main(){if std::env::var_os("GOBRO_TEST_FAIL").is_some(){std::process::exit(42)}')

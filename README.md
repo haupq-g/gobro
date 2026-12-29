@@ -4,11 +4,15 @@
 
 Браузер с пиксельной новой вкладкой. Выберите героя, поставьте на фон своё видео и соберите любимые сайты в инвентаре под строкой поиска.
 
-### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.50/Gobro-Setup-0.1.50.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.50/gobro-0.1.50-win64.zip)
+### [Скачать установщик](https://github.com/haupq-g/gobro/releases/download/v0.1.51/Gobro-Setup-0.1.51.exe)　·　[Скачать ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.51/gobro-0.1.51-win64.zip)
 
-**0.1.50** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.50) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.50/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
+**0.1.51** · [Описание выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.51) · [SHA-256](https://github.com/haupq-g/gobro/releases/download/v0.1.51/SHA256SUMS.txt) · [Все версии](https://github.com/haupq-g/gobro/releases) · [Инструкция](app/ИНСТРУКЦИЯ.txt)
 
 **Скачали через Code → Download ZIP?** Распакуйте архив целиком, откройте папку `gobro-main` и запустите `gobro.exe`. Для запуска нужны Windows x64 и WebView2.
+
+## Что нового в 0.1.51
+
+Исправлен автоматический перезапуск после обновления с 0.1.48. Если вы обновились через браузер с версии ниже 0.1.50, после восстановления вкладок полностью закройте Gobro и запустите снова для применения новых параметров WebView2.
 
 ## Что нового в 0.1.50
 

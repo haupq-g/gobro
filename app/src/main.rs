@@ -229,8 +229,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let existing=view();
             let first=existing.is_err();
             let v=if let Ok(v)=existing{v}else{
-                let b=WebviewBuilder::new(&label,WebviewUrl::External("about:blank".parse()?))
-                    .additional_browser_args(browser_args())
+                let b=webview(&label,"about:blank".parse()?)
                     .data_directory(dir.join(if private{"PrivateSites"}else{"Sites"}))
                     .browser_extensions_enabled(!private)
                     .initialization_script(SITE_FONT.as_str())
@@ -270,8 +269,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "extensionProfile" if !private=>{
             let name=format!("extensions-{}",w.label());
             if app.get_webview(&name).is_none(){
-                let b=WebviewBuilder::new(&name,WebviewUrl::External("about:blank".parse()?))
-                    .additional_browser_args(browser_args())
+                let b=webview(&name,"about:blank".parse()?)
                     .data_directory(dir.join("Sites")).browser_extensions_enabled(true)
                     .on_navigation(|u|u.as_str()=="about:blank")
                     .on_download(|_,_|false).on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny);
@@ -492,9 +490,8 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
     let private=PRIVATE.load(SeqCst);
     let suffix=if n==0{String::new()}else{n.to_string()};
     let w=tauri::window::WindowBuilder::new(app,format!("main{suffix}")).visible(n==0).focused(n==0).title(if private{"gobro · Приватное окно"}else{"gobro"}).decorations(false).inner_size(1140.,740.).min_inner_size(500.,390.).build()?;
-    let b=WebviewBuilder::new(panel_name(&w),WebviewUrl::External(PANEL.parse()?))
-        .additional_browser_args(browser_args())
-        .data_directory(dir.join("Panel"))
+    let b=webview(panel_name(&w),PANEL.parse()?)
+        .data_directory(dir.join(if private{"PrivatePanel"}else{"Panel"}))
         .incognito(private)
         .disable_drag_drop_handler()
         .on_navigation(|u|u.as_str()==PANEL)
@@ -565,7 +562,12 @@ fn startup_error(message:&str)->!{
     unsafe{let _=MessageBoxW(None,&HSTRING::from(message),&HSTRING::from("gobro"),MB_ICONERROR);}
     std::process::exit(1)
 }
-// Wry's default arguments disable SmartScreen. Override them for every profile.
+fn webview(label:impl Into<String>,url:tauri::Url)->WebviewBuilder<tauri::Wry>{
+    let b=WebviewBuilder::new(label,WebviewUrl::External(url));
+    if *update::LEGACY_HANDOFF{b}else{b.additional_browser_args(browser_args())}
+}
+
+// Keep SmartScreen enabled when creating a fresh WebView2 environment.
 fn browser_args()->&'static str{
     if std::env::var_os("GOBRO_JITLESS").as_deref()==Some(std::ffi::OsStr::new("1")){
         "--site-per-process --js-flags=--jitless"
@@ -584,10 +586,12 @@ fn main(){
         if let Err(e)=links::register(){startup_error(&e.to_string())}
         return
     }
+    let updating=std::env::args().nth(1).as_deref()==Some("--gobro-update");
+
     if tauri::webview_version().is_err(){
         startup_error("Не удалось найти WebView2. Установите или восстановите Microsoft Edge WebView2 Runtime (Evergreen x64) с сайта Microsoft и запустите gobro снова. Без сети используйте автономный установщик.")
     }
-    let app=tauri::Builder::default().invoke_handler(tauri::generate_handler![control,portrait,menu_preview]).setup(|app|{
+    let app=tauri::Builder::default().invoke_handler(tauri::generate_handler![control,portrait,menu_preview]).setup(move|app|{
         let test=cfg!(debug_assertions)&&std::env::args().any(|a|a=="--test");
         let dir=if test&&std::env::var_os("GOBRO_QA_ID").is_none(){
             std::env::temp_dir().join("gobro-demo-test")
@@ -624,7 +628,7 @@ fn main(){
         }
         app.manage(dir.clone());
         let w=browser_window(app.handle(),0,None)?;
-        if !cfg!(debug_assertions) && !private && std::env::var_os("GOBRO_QA_ID").is_none(){
+        if !cfg!(debug_assertions) && !private && !updating && std::env::var_os("GOBRO_QA_ID").is_none(){
             if let Err(e)=links::offer_default(w.hwnd()?,&dir){eprintln!("Gobro default browser: {e}")}
         }
         #[cfg(not(debug_assertions))]

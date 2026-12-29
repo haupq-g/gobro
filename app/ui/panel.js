@@ -2026,7 +2026,7 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   if(resume){
     await checkpoint()
     await call('updateReady')
-    updateResult((resume.rollback?'Откат к Gobro ':'Обновлено до Gobro ')+resume.version)
+    updateResult((resume.rollback?'Откат к Gobro ':'Обновлено до Gobro ')+resume.version+(resume.legacy?' · Для новых параметров защиты закройте и снова откройте Gobro.':''))
   }
   if(!privateMode){
     setTimeout(checkUpdate,3000)
