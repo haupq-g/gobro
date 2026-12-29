@@ -176,7 +176,7 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     const reset=page.locator('#gameReset'), back=page.locator('#gameBack')
     await arcade.locator('.gameChoice').filter({hasText:'Кликер'}).click()
     await arcade.locator('.gameCoin').click({clickCount:10})
-    await arcade.getByText('Усилить клик').click()
+    await arcade.locator('.clickUpgrade').click()
     await arcade.locator('.gameCoin').click()
     assert.equal(await score.textContent(),'Монеты2')
     assert.equal(await best.textContent(),'12')
@@ -245,12 +245,12 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
       return Array.from({length:10},()=>{
         let hits=0
         const before=image()
-        while(buy.disabled&&hits<100){coin.click();hits++}
+        while(buy.disabled&&hits<200){coin.click();hits++}
         buy.click()
         return before!==image()?hits:0
       })
     })
-    assert.deepEqual(levels,[10,15,20,25,30,35,40,45,45,45])
+    assert.deepEqual(levels,Array.from({length:10},(_,i)=>10+7*i+i*i))
     const progress=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('arcade.progress')))
     await arcade.locator('.gameCoin').click({clickCount:10})
     const beforeSeries=(await progress()).coins
@@ -308,23 +308,31 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert.equal((await progress()).coins,60000300)
     const effect=arcade.locator('.effectUpgrade')
     for(let i=0;i<9;i++){
+      assert(await effect.isDisabled())
+      await page.evaluate(()=>{
+        const saved=JSON.parse(localStorage.getItem('arcade.progress'))
+        saved.played=600
+        localStorage.setItem('arcade.progress',JSON.stringify(saved))
+        dispatchEvent(new StorageEvent('storage',{key:'arcade.progress'}))
+      })
       const before=(await progress()).coins
       await effect.click()
+      assert.equal(await arcade.locator('.spark').count(),i+1)
       assert.equal((await progress()).coins,before-100000*2**i)
       if(!i){
-        await arcade.locator('.gameCoin').evaluate(el=>{for(let n=0;n<20;n++)el.click()})
-        assert.equal((await progress()).coins,before-100000+21)
+        await arcade.locator('.gameCoin').evaluate(el=>{for(let n=0;n<50;n++)el.click()})
+        assert.equal((await progress()).coins,before-100000+51)
       }
     }
     assert(await effect.isDisabled())
     const ball=arcade.locator('.bonusBall').first()
-    await ball.waitFor({timeout:6000})
+    await ball.waitFor({timeout:16000})
     const factor=Number(await ball.getAttribute('data-mult'))
-    assert([2,3,10].includes(factor))
+    assert([1.25,1.5,2].includes(factor))
     const coins=(await progress()).coins
     await ball.click()
     await arcade.locator('.gameCoin').click()
-    assert.equal((await progress()).coins,coins+10*factor)
+    assert.equal((await progress()).coins,coins+Math.floor(2*factor))
     await arcade.locator('.gameShop summary').click()
     for(const scene of ['dunes','city','frost']){
       await arcade.locator('button[data-scene='+scene+']').click()

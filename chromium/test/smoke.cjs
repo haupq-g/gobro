@@ -67,7 +67,27 @@ const server=http.createServer((req,res)=>{res.setHeader('content-type','text/ht
   assert.match(await p.textContent('#weeklyReset'),/До сброса рекордов/)
   await p.locator('.gameCoin').click()
   assert.equal(await p.evaluate(()=>document.querySelector('#arcade output').textContent),'Монеты1')
-  await p.waitForSelector('.bonusBall',{timeout:6000})
+  if(process.env.GOBRO_BOARD_TEST){
+    await p.click('.ranking summary')
+    await p.evaluate(()=>document.querySelector('.ranking input').value='QA'+Date.now())
+    await p.evaluate(()=>document.querySelector('.ranking button:not([hidden])').click())
+    await p.waitForSelector('.ranking .mine',{timeout:12000})
+    await p.evaluate(()=>document.querySelector('.ranking button:not([hidden])').click())
+    await p.waitForFunction(()=>!document.querySelector('.ranking input').hidden)
+    console.log('PASS live ranking join and leave')
+  }
+  await p.bringToFront()
+  await p.evaluate(()=>{
+    const coin=document.querySelector('.gameCoin')
+    for(let i=0;i<249;i++)coin.click()
+    document.querySelector('.autoUpgrade').click()
+  })
+  await p.waitForFunction(()=>{
+    const saved=JSON.parse(localStorage.getItem('arcade.progress'))
+    return saved.auto===1&&saved.coins>=1&&saved.played>=1
+  },null,{timeout:5000})
+  console.log('PASS autoclick and active time')
+  await p.waitForSelector('.bonusBall',{timeout:28000})
   await p.click('#gameClose')
   const site=p
   await site.fill('#query',url)

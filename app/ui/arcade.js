@@ -1,11 +1,11 @@
 ;(()=>{
   const dialog=$('arcade'), view=$('gameView')
   let last=0, taps=0
-  const skins=[['classic','Аркада',0],['graphite','Графит',5000],['amber','Янтарь',10000],['terminal','Терминал',20000]]
+  const skins=[['classic','Аркада',0],['graphite','Графит',5000],['amber','Янтарь',10000],['terminal','Терминал',20000],['fox','Лисёнок',25000],['owl','Филин',35000]]
   const scenes=[['night','Сумерки',0],['dunes','Дюны',15000],['frost','Полярное сияние',40000],['city','Ночной порт',80000]]
-  const effects=[100,105,110,120,150,200,250,300,500,1000]
+  const effects=[100,102,105,108,112,120,130,145,165,200]
   const fmt=n=>n.toLocaleString('ru-RU')
-  const freshProgress=()=>({coins:0,power:1,total:0,owned:['classic','night'],skin:'classic',scene:'night',effect:0,cents:0})
+  const freshProgress=()=>({coins:0,power:1,total:0,owned:['classic','night'],skin:'classic',scene:'night',effect:0,cents:0,auto:0,played:0})
   let progress=freshProgress(), privateProgress=freshProgress(), drawClicker, tickGame, timer
   function loadProgress(){
     progress=privateMode?privateProgress:freshProgress()
@@ -19,6 +19,7 @@
         if(!scenes.some(([id])=>id===progress.scene&&progress.owned.includes(id)))progress.scene='night'
         if(!Number.isInteger(progress.effect)||!effects[progress.effect])progress.effect=0
         if(!Number.isInteger(progress.cents)||progress.cents<0||progress.cents>99)progress.cents=0
+        for(const k of ['played','auto'])if(!Number.isSafeInteger(progress[k])||progress[k]<0)progress[k]=0
         if('combo' in saved){
           const refund=50*saved.combo*(saved.combo+1)
           if(Number.isSafeInteger(saved.combo)&&saved.combo>=0&&refund<=saved.total-saved.coins)progress.coins+=refund
@@ -28,13 +29,38 @@
         }
       }
     }catch{}
-    dialog.dataset.skin=progress.skin
+    if(dialog.dataset.skin!==progress.skin){
+      dialog.dataset.skin=progress.skin
+      dialog.querySelector('.gameBar .mascot')?.remove()
+      if(['fox','owl'].includes(progress.skin))dialog.querySelector('.gameBar').insertBefore(mascot(progress.skin),$('gameClose'))
+    }
+  }
+  function mascot(id){
+    const c=document.createElement('canvas')
+    c.width=c.height=12
+    c.className='mascot'
+    c.setAttribute('aria-hidden','true')
+    const ctx=c.getContext('2d')
+    const owl=id==='owl'
+    const palette=['','#161324',owl?'#629be0':'#ed6534','#ffedc2',owl?'#efb641':'#ffb643']
+    const rows=owl?['100000','211001','222112','233322','334432','341143','341143','233334','022232','012323','001222','000144']:['010000','121000','132100','132211','122222','022122','033112','003322','000331','000013','000001']
+    rows.forEach((row,y)=>[...row].forEach((v,x)=>{
+      if(v==='0')return
+      ctx.fillStyle=palette[v]
+      ctx.fillRect(x,y,1,1)
+      ctx.fillRect(11-x,y,1,1)
+    }))
+    return c
   }
   function saveProgress(earned=0){
     if(privateMode)privateProgress=progress
     else try{localStorage.setItem('arcade.progress',JSON.stringify(progress))}
     catch{say('Не удалось сохранить прогресс игры. Проверьте свободное место в профиле.')}
-    dialog.dataset.skin=progress.skin
+    if(dialog.dataset.skin!==progress.skin){
+      dialog.dataset.skin=progress.skin
+      dialog.querySelector('.gameBar .mascot')?.remove()
+      if(['fox','owl'].includes(progress.skin))dialog.querySelector('.gameBar').insertBefore(mascot(progress.skin),$('gameClose'))
+    }
     drawClicker?.(earned)
     updateShop()
   }
@@ -68,6 +94,7 @@
       const button=add(list,'button')
       button.dataset[key]=id
       if(key==='scene')sky(button,id)
+      else if(['fox','owl'].includes(id))button.append(mascot(id))
       else add(button,'i').setAttribute('aria-hidden','true')
       add(button,'span',name)
       add(button,'small')
@@ -406,7 +433,7 @@
     field.className='coinField'
     const coin=add(field,'button')
     coin.className='gameCoin'
-    let background, boost=1, until=0, nextDrop=Date.now()+1500, lane=0, lastSecond=0
+    let background, boost=1, until=0, nextDrop=Date.now()+12000, lane=0, lastSecond=0
     let token=pixel(0,progress.power), tokenPower=progress.power
     coin.append(token)
     coin.setAttribute('aria-label','Получить монеты')
@@ -416,11 +443,17 @@
     const fill=add(meter,'div')
     const upgrade=add(view,'button')
     upgrade.className='clickUpgrade'
+    const auto=add(view,'button')
+    auto.className='autoUpgrade'
+    const rate=add(field,'div')
+    rate.className='rate'
+    let clicks=[], lastTap=0, lastTick=Date.now(), lastSync=0
+    const autoCost=()=>250*(progress.auto+1)**3
     const effect=add(view,'button')
     effect.className='effectUpgrade'
     const hint=add(view,'small')
     hint.setAttribute('role','status')
-    const cost=()=>progress.power*(10+5*Math.min(progress.power-1,7))
+    const cost=()=>progress.power*(10+7*(progress.power-1)+(progress.power-1)**2)
     const price=()=>100000*2**progress.effect
     const factor=()=>effects[progress.effect]/100
     const remaining=()=>Math.max(0,Math.ceil((until-Date.now())/1000))
@@ -435,12 +468,28 @@
       lastSecond=remaining()
       if(!lastSecond)boost=1
       strength.textContent='За клик +'+fmt(power*factor()*boost)
-      hint.textContent=lastSecond?'Бонус ×'+boost+' · ещё '+lastSecond+' с':'Лови шарики ×2, ×3 и ×10 · бонус на 10 секунд'
-      upgrade.textContent='Усилить клик на 1 за '+fmt(cost())
+      hint.textContent=lastSecond?'Бонус ×'+boost+' · ещё '+lastSecond+' с':'Шары ×1,25–2 · 10 минут игры между эффектами'
+      upgrade.textContent='Клик +1 · '+fmt(cost())
       upgrade.disabled=coins<cost()||!Number.isSafeInteger(cost())
+      auto.disabled=coins<autoCost()||!Number.isSafeInteger(autoCost())
+      auto.textContent='Автоклик +1/с · '+fmt(autoCost())
+      clicks=clicks.filter(t=>t>Date.now()-1000)
+      rate.textContent=clicks.length+' клик/с  ·  Авто '+progress.auto+'/с'
       const next=effects[progress.effect+1]
+      const wait=Math.max(0,600-progress.played)
+      if(field.dataset.level!==String(progress.effect)){
+        field.dataset.level=progress.effect
+        field.querySelectorAll('.spark').forEach(el=>el.remove())
+        for(let i=0;i<progress.effect;i++){
+          const star=add(field,'i')
+          star.className='spark'
+          star.style.setProperty('--angle',i*360/progress.effect+'deg')
+          star.style.setProperty('--tone',((progress.effect*38+i*8)%360)+'deg')
+        }
+      }
       effect.textContent='Эффект ×'+fmt(factor())+(next?' → ×'+fmt(next/100)+' за '+fmt(price()):' · максимум')
-      effect.disabled=!next||coins<price()
+      if(next&&wait)effect.textContent+=' · '+Math.floor(wait/60)+':'+String(wait%60).padStart(2,'0')
+      effect.disabled=!next||coins<price()||wait>0
       fill.style.width=Math.min(100,coins*100/cost())+'%'
       if(tokenPower!==power){
         const next=pixel(0,power)
@@ -451,8 +500,8 @@
     }
     function drop(){
       const roll=Math.random()
-      const mult=roll<.50?2:roll<.85?3:10
-      const ball=add(field,'button','×'+mult)
+      const mult=roll<.72?1.25:roll<.95?1.5:2
+      const ball=add(field,'button','×'+fmt(mult))
       ball.className='bonusBall'
       ball.dataset.mult=mult
       ball.style.left=(lane++%2?78:7)+Math.floor(Math.random()*5)+'%'
@@ -474,21 +523,95 @@
       }
     }
     tickGame=()=>{
-      if(lastSecond!==remaining())draw()
+      const now=Date.now()
+      if(now-lastTick>=950){
+        lastTick=now
+        if(!document.hidden&&document.hasFocus()){
+          loadProgress()
+          const active=now-lastTap<=15000&&progress.played<600
+          if(active)progress.played++
+          if(progress.auto)earn(progress.auto)
+          else if(active)saveProgress()
+          else draw()
+          if(now-lastSync>30000&&profile){lastSync=now;sync()}
+        }else draw()
+      }else if(lastSecond!==remaining())draw()
       if(!document.hidden&&Date.now()>=nextDrop){
-        nextDrop=Date.now()+3000
+        nextDrop=Date.now()+15000+Math.random()*10000
         drop()
       }
     }
+    const board=add(view,'details')
+    board.className='ranking'
+    add(board,'summary','Рейтинг недели')
+    const status=add(board,'small')
+    const input=add(board,'input')
+    input.placeholder='Ник · 2–18 символов'
+    input.maxLength=18
+    input.setAttribute('aria-label','Ник игрока')
+    const join=add(board,'button','Войти')
+    const leave=add(board,'button','Выйти')
+    const list=add(board,'ol')
+    let profile=null,busy=false
+    const read=()=>{try{return privateMode?null:JSON.parse(localStorage.getItem('arcade.player'))}catch{return null}}
+    function show(){
+      profile=read()
+      input.hidden=join.hidden=!!profile||privateMode
+      leave.hidden=!profile
+      status.textContent=privateMode?'В приватном окне рейтинг отключён':profile?'Игрок · '+profile.name:'Всем будет виден ваш ник и недельный рекорд. Не вводите личные данные.'
+      list.replaceChildren()
+    }
+    show()
+    async function sync(remove=false){
+      if(privateMode||busy||!board.isConnected)return
+      const player=read()
+      if(!player&&!board.open)return
+      const name=player?.name||input.value.trim()
+      if(!/^[а-яёa-z0-9_-]{2,18}$/iu.test(name)){status.textContent='Введите 2–18 букв, цифр, _ или -';return}
+      busy=join.disabled=leave.disabled=true
+      try{
+        const token=player?.token||crypto.randomUUID()
+        const week=syncWeek()
+        const score=Number(localStorage.getItem(keys[0]))||0
+        const res=await fetch('https://gobro-arcade.suedealbatross64.chatgpt.site/scores',{
+          method:'POST',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',
+          signal:AbortSignal.timeout(10000),body:JSON.stringify({name,token,score,week,leave:remove})
+        })
+        if(res.status===409){status.textContent='Ник занят. Выберите другой.';return}
+        if(!res.ok)throw Error()
+        const data=await res.json()
+        if(remove)localStorage.removeItem('arcade.player')
+        else if(!player)localStorage.setItem('arcade.player',JSON.stringify({name,token}))
+        show()
+        if(remove||!profile)return
+        status.textContent=name+' · '+fmt(data.score)+' монет · Топ 100'
+        for(const row of data.rows){
+          const li=add(list,'li',row.name)
+          add(li,'b',fmt(row.score))
+          if(row.name===name)li.className='mine'
+        }
+      }catch{status.textContent='Нет связи с рейтингом. Повторите позже.'}
+      finally{busy=join.disabled=leave.disabled=false}
+    }
+    join.onclick=()=>sync()
+    leave.onclick=()=>sync(true)
+    board.ontoggle=()=>{if(board.open){show();if(profile)sync()}}
+    input.onkeydown=e=>{if(e.key==='Enter')sync()}
     drawClicker=draw
-    coin.onclick=()=>{
-      loadProgress()
-      const cents=progress.power*effects[progress.effect]*(remaining()?boost:1)+progress.cents
+    function earn(count){
+      const cents=Math.round(count*progress.power*effects[progress.effect]*(remaining()?boost:1))+progress.cents
       const gain=Math.min(Number.MAX_SAFE_INTEGER,Math.floor(cents/100))
       progress.cents=cents%100
       progress.coins=Math.min(Number.MAX_SAFE_INTEGER,progress.coins+gain)
       progress.total=Math.min(Number.MAX_SAFE_INTEGER,progress.total+gain)
       saveProgress(gain)
+      return gain
+    }
+    coin.onclick=()=>{
+      loadProgress()
+      lastTap=Date.now()
+      clicks.push(lastTap)
+      const gain=earn(1)
       animate(token,[{scale:'.78'},{scale:'1.1'},{scale:'1'}],220)
       burst(coin,'#ffb835',8)
       if(reduced.matches)return
@@ -505,10 +628,18 @@
       burst(coin,'#68ffcd',24)
       animate(token,[{transform:'rotateY(0)'},{transform:'rotateY(360deg)'}],500)
     }
+    auto.onclick=()=>{
+      loadProgress()
+      if(progress.coins<autoCost()||!Number.isSafeInteger(autoCost())){draw();return}
+      progress.coins-=autoCost()
+      progress.auto++
+      saveProgress()
+    }
     effect.onclick=()=>{
       loadProgress()
-      if(!effects[progress.effect+1]||progress.coins<price()){draw();return}
+      if(progress.played<600||!effects[progress.effect+1]||progress.coins<price()){draw();return}
       progress.coins-=price()
+      progress.played=0
       progress.effect++
       saveProgress()
       burst(coin,'#ffdf72',16)

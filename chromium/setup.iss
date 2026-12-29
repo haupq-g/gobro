@@ -1,13 +1,13 @@
 ﻿[Setup]
 AppId=local.gobro.chromium
 AppName=Gobro Chromium
-AppVersion=0.2.2
+AppVersion=0.2.3
 DefaultDirName={localappdata}\Programs\Gobro Chromium
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..
-OutputBaseFilename=Gobro-Chromium-Setup-0.2.2
+OutputBaseFilename=Gobro-Chromium-Setup-0.2.3
 SetupIconFile=..\app\icons\icon.ico
 UninstallDisplayIcon={app}\gobro-chromium.exe
 Compression=lzma2/fast
