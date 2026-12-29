@@ -77,7 +77,13 @@ const server=http.createServer((req,res)=>{res.setHeader('content-type','text/ht
   const testId=list.find(([name])=>name==='Gobro popup test')[2]
   const worker=ctx.serviceWorkers().find(w=>w.url().includes(testId))
   assert(worker)
-  await worker.evaluate(async()=>{await chrome.action.setBadgeText({text:'OK'});await chrome.action.openPopup()})
+  await site.bringToFront()
+  await worker.evaluate(async()=>{
+    await chrome.action.setBadgeText({text:'OK'})
+    const {id:windowId}=await chrome.windows.getLastFocused()
+    await chrome.windows.update(windowId,{focused:true})
+    await chrome.action.openPopup({windowId})
+  })
   for(let i=0;i<30;i++){
     if(await worker.evaluate(async()=>(await chrome.storage.local.get('opened')).opened))break
     await site.waitForTimeout(100)
