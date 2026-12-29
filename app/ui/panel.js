@@ -1739,7 +1739,7 @@ function syncGallery(){
 document.addEventListener('visibilitychange',syncGallery)
 motion.addEventListener('change',syncGallery)
 function markSelection(){
-  for(const tile of gallery.querySelectorAll('button')){
+  for(const tile of gallery.querySelectorAll('button[data-id]')){
     tile.setAttribute('aria-pressed',String(tile.dataset.id===chosenHero()))
   }
 }
@@ -2041,6 +2041,34 @@ const commonSearches=`погода|погода сегодня|погода за
 google translate|google maps|google docs|google drive|google meet|youtube|youtube music|youtube shorts|youtube studio|youtube kids|youtube video|github|github desktop|github copilot|steam|steam community|steam support|discord|discord download|twitch|twitch drops|minecraft|minecraft mods|dota 2|dota 2 heroes|gobro github
 weather today|weather tomorrow|weather forecast|translate to english|time now|speed test|music online|windows 11|windows update|chatgpt|chatgpt desktop|python download|python tutorial`.split(/[|\n]/)
 const hintList=$('suggestions')
+let recentQueries
+const searchPages=new Map([
+  ['https://search.brave.com/search','q'],['https://www.google.com/search','q'],
+  ['https://www.google.ru/search','q'],['https://yandex.ru/search','text'],
+  ['https://ya.ru/search','text'],['https://duckduckgo.com','q'],
+  ['https://www.startpage.com/sp/search','query'],['https://www.bing.com/search','q']
+])
+function previousQueries(visits){
+  const counts=new Map()
+  for(const visit of visits){
+    let url
+    try{url=new URL(visit.url)}catch{continue}
+    const param=searchPages.get(url.origin+url.pathname.replace(/\/$/,''))
+    const term=param&&url.searchParams.get(param)?.trim().replace(/\s+/g,' ')
+    if(!term||term.length>160||!/^[-\p{L}\d ]+$/u.test(term)||!/[\p{L}]/u.test(term))continue
+    const key=term.toLowerCase()
+    if(!counts.has(key))counts.set(key,{term,count:0})
+    counts.get(key).count++
+  }
+  return [...counts.values()].sort((a,b)=>b.count-a.count).map(item=>item.term)
+}
+function* completions(prefix){
+  const start=prefix.lastIndexOf(' ')+1,word=prefix.slice(start)
+  if(word.length<2)return
+  for(let i=searchWords.indexOf('\n'+word);i>=0;i=searchWords.indexOf('\n'+word,i+1)){
+    yield prefix.slice(0,start)+searchWords.slice(i+1,searchWords.indexOf('\n',i+1))
+  }
+}
 let hintHeight=0,selectedHint=-1
 function reserveHints(height){
   if(height===hintHeight)return
@@ -2048,6 +2076,7 @@ function reserveHints(height){
   if(!window.gobroCall)call('hintHeight',height).catch(()=>{})
 }
 function closeHints(){
+  recentQueries=null
   $('navigation').style.removeProperty('--hint-space')
   hintList.replaceChildren()
   selectedHint=-1
@@ -2104,10 +2133,25 @@ function suggest(){
   const field=omnibox(),raw=field.value.trim(),query=correctLayout(raw)
   if(privateMode||!raw||localStorage.getItem('hints')==='off'||!/^[-\p{L}\d ]+$/u.test(query))return closeHints()
   const prefix=query.toLowerCase(),seen=new Set([raw.toLowerCase()])
+  if(!recentQueries){
+    const session=recentQueries={terms:[]}
+    call('history',0,{query:''}).then(visits=>{
+      if(recentQueries!==session||selectedHint>=0)return
+      session.terms=previousQueries(visits)
+      if(session.terms.length)suggest()
+    }).catch(()=>{})
+  }
   const rows=[]
-  for(const value of [query,...commonSearches]){
+  function* candidates(){
+    yield query
+    for(const term of recentQueries.terms)if(term.toLowerCase().startsWith(prefix))yield term
+    for(const term of recentQueries.terms)if(term.toLowerCase().includes(' '+prefix))yield term
+    for(const term of commonSearches)if(term.startsWith(prefix))yield term
+    yield* completions(prefix)
+  }
+  for(const value of candidates()){
     const key=value.toLowerCase()
-    if(!key.startsWith(prefix)||seen.has(key))continue
+    if(seen.has(key))continue
     seen.add(key)
     const row=document.createElement('button')
     row.type='button'
@@ -2121,9 +2165,16 @@ function suggest(){
     row.append(text)
     row.onclick=()=>chooseHint(row)
     rows.push(row)
-    if(rows.length===5)break
+    if(rows.length===8)break
   }
-  if(!rows.length)return closeHints()
+  if(!rows.length){
+    hintList.replaceChildren()
+    selectedHint=-1
+    field.setAttribute('aria-expanded','false')
+    field.removeAttribute('aria-activedescendant')
+    $('navigation').style.removeProperty('--hint-space')
+    return reserveHints(0)
+  }
   selectedHint=-1
   field.removeAttribute('aria-activedescendant')
   hintList.replaceChildren(...rows)

@@ -167,9 +167,9 @@ time svg{display:block;width:clamp(175px,20vw,250px);margin:auto}
 :is(#custom,#homeBooks):is(:hover,:focus-visible){border-color:var(--focus);background:var(--metal);box-shadow:inset 0 0 0 1px var(--edge)}
 .link .more{position:absolute;right:0;top:0;width:24px;min-width:0;height:24px;padding:0 0 6px 6px;background:none;color:#fff;opacity:.54;text-shadow:0 1px 2px #000; font:14px/1 Arial}
 .link .more:is(:hover,:focus-visible){opacity:1;background:none}
-#linkActions{width:160px;position:fixed;inset:auto;margin:0;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #0009}
-#linkActions button{display:flex;align-items:center;width:100%;gap:8px}
-#linkActions #delete{color:#ffafa2}
+:is(#linkActions,#backgroundActions){width:160px;position:fixed;inset:auto;margin:0;padding:4px;background:var(--surface);border:1px solid var(--line);border-radius:6px;box-shadow:0 6px 20px #0009}
+:is(#linkActions,#backgroundActions) button{display:flex;align-items:center;width:100%;gap:8px}
+#linkActions #delete,#deleteBackground{color:#ffafa2}
 button.link::after{content:"";position:absolute;inset:6px;border:1px dashed var(--edge);border-radius:3px;pointer-events:none}
 button.link:is(:hover,:focus-visible)::after{border-color:var(--focus)}
 button.link svg{width:32px;height:32px;shape-rendering:crispEdges}
@@ -274,6 +274,10 @@ dialog form button,#details button,#permission button,#retry{background:var(--ra
   line-height:20px;border-radius:50%;font-weight:800;font-size:13px;color:#231f18;background:#ffedc8;box-shadow:0 1px 4px #0006}
 #gallery button:focus-visible{outline:2px solid white;outline-offset:1px}
 #gallery button:hover:not(:disabled,:active){background:var(--raised)}
+#gallery .backgroundTile{position:relative;min-width:0}
+#gallery .backgroundTile span{padding-right:28px}
+#gallery .more{position:absolute;right:0;bottom:0;width:28px;height:28px;padding:0;border-radius:4px;background:none;color:var(--text);box-shadow:none;opacity:.54;font:18px/1 Arial;animation:none;transform:none}
+#gallery .more:is(:hover,:focus-visible){opacity:1;background:var(--raised);transform:none}
 .sceneOptions{display:grid;grid-template-columns:1fr 1fr;gap:1px 24px;font-size:13px;padding:9px 3px 0;border-top:1px solid var(--line)}
 .sceneOptions label:has(#hints){grid-column:1/-1}
 @media(max-width:440px){

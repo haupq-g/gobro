@@ -1,6 +1,72 @@
 ;(()=>{
   const dialog=$('arcade'), view=$('gameView')
   let last=0, taps=0
+  const skins=[['classic','Аркада',0],['graphite','Графит',5000],['amber','Янтарь',10000],['terminal','Терминал',20000]]
+  const freshProgress=()=>({coins:0,power:1,total:0,combo:0,taps:0,owned:['classic'],skin:'classic'})
+  let progress=freshProgress(), privateProgress=freshProgress(), drawClicker
+  function loadProgress(){
+    progress=privateMode?privateProgress:freshProgress()
+    if(!privateMode)try{
+      const saved=JSON.parse(localStorage.getItem('arcade.progress'))
+      if(saved&&['coins','power','total','combo','taps'].every(k=>Number.isSafeInteger(saved[k])&&saved[k]>=0)&&
+        saved.power>=1&&saved.total>=saved.coins&&saved.taps<10&&Array.isArray(saved.owned)&&
+        saved.owned.includes('classic')&&saved.owned.every(id=>skins.some(s=>s[0]===id))&&saved.owned.includes(saved.skin))progress=saved
+    }catch{}
+    dialog.dataset.skin=progress.skin
+  }
+  function saveProgress(){
+    if(privateMode)privateProgress=progress
+    else try{localStorage.setItem('arcade.progress',JSON.stringify(progress))}
+    catch{say('Не удалось сохранить прогресс игры. Проверьте свободное место в профиле.')}
+    dialog.dataset.skin=progress.skin
+    drawClicker?.()
+    updateShop()
+  }
+  function updateShop(){
+    const balance=view.querySelector('.shopBalance')
+    if(!balance)return
+    balance.textContent=progress.coins+' монет'
+    for(const button of view.querySelectorAll('.gameShop button')){
+      const [id,,price]=skins.find(s=>s[0]===button.dataset.skin)
+      const owned=progress.owned.includes(id), selected=progress.skin===id
+      button.setAttribute('aria-pressed',String(selected))
+      button.querySelector('small').textContent=selected?'Выбрано':owned?'Применить':price+' монет'
+      button.disabled=!owned&&progress.coins<price
+    }
+  }
+  function shop(){
+    const details=add(view,'details')
+    details.className='gameShop'
+    const summary=add(details,'summary','Магазин')
+    add(summary,'span').className='shopBalance'
+    add(details,'p','Оформление окна для всех трёх игр · монеты из кликера')
+    const list=add(details,'div')
+    list.className='gameSkins'
+    for(const [id,name,price] of skins){
+      const button=add(list,'button')
+      button.dataset.skin=id
+      add(button,'i').setAttribute('aria-hidden','true')
+      add(button,'span',name)
+      add(button,'small')
+      button.onclick=()=>{
+        loadProgress()
+        if(!progress.owned.includes(id)){
+          if(progress.coins<price){updateShop();drawClicker?.();return}
+          progress.coins-=price
+          progress.owned.push(id)
+        }
+        progress.skin=id
+        saveProgress()
+      }
+    }
+    updateShop()
+  }
+  window.addEventListener('storage',e=>{
+    if(e.key!=='arcade.progress'||privateMode||!dialog.open)return
+    loadProgress()
+    drawClicker?.()
+    updateShop()
+  })
   $('crest').addEventListener('click',e=>{
     taps=e.timeStamp-last>450?1:taps+1
     last=e.timeStamp
@@ -11,6 +77,7 @@
   })
   $('gameClose').onclick=()=>dialog.close()
   dialog.onclose=()=>{
+    drawClicker=null
     view.replaceChildren()
     $('gameReset').onclick=null
     $('query').focus()
@@ -187,6 +254,8 @@
     }
   }
   function menu(){
+    drawClicker=null
+    loadProgress()
     dialog.dataset.game="menu"
     title('Мини-игры')
     $('gameControls').hidden=true
@@ -201,24 +270,28 @@
       const label=add(button,'span',name)
       add(label,'small',hint)
       button.onclick=function start(){
+        drawClicker=null
+        loadProgress()
         $('gameReset').onclick=start
+        $('gameReset').hidden=i===0
         title(name)
         $('gameControls').hidden=false
         view.replaceChildren()
         dialog.dataset.game=i
         play(scoreboard(i))
+        shop()
         view.querySelector('button').focus()
       }
     })
+    shop()
     $('gameReset').onclick=null
     view.firstChild.focus()
   }
   function clicker(score){
-    let coins=0, power=1, total=0
     const coin=add(view,'button')
     coin.className='gameCoin'
     sky(coin)
-    let token=pixel(0)
+    let token=pixel(0,progress.power), tokenPower=progress.power
     coin.append(token)
     coin.setAttribute('aria-label','Получить монеты')
     const strength=add(coin,'strong')
@@ -226,34 +299,60 @@
     meter.className='gameMeter'
     const fill=add(meter,'div')
     const upgrade=add(view,'button')
-    const cost=()=>power*(10+5*Math.min(power-1,7))
+    upgrade.className='clickUpgrade'
+    const combo=add(view,'button')
+    combo.className='comboUpgrade'
+    const cost=()=>progress.power*(10+5*Math.min(progress.power-1,7))
+    const comboCost=()=>100*(progress.combo+1)
     function draw(){
+      const {coins,power,total}=progress
       score(coins,'Монеты',total)
       strength.textContent='За клик +'+power+'  •  Всего '+total
       upgrade.textContent='Усилить клик на 1 за '+cost()
-      upgrade.disabled=coins<cost()
+      upgrade.disabled=coins<cost()||!Number.isSafeInteger(cost())
+      combo.textContent='Серия +'+(progress.combo+1)+'× за '+comboCost()
+      combo.title='Каждый 10-й клик: дополнительно '+(progress.combo+1)+'× монет за клик'
+      combo.disabled=coins<comboCost()||!Number.isSafeInteger(comboCost())
       fill.style.width=Math.min(100,coins*100/cost())+'%'
+      if(tokenPower!==power){
+        const next=pixel(0,power)
+        token.replaceWith(next)
+        token=next
+        tokenPower=power
+      }
     }
+    add(view,'small','Серия даёт бонус каждый 10-й клик · покупки и монеты сохраняются')
+    drawClicker=draw
     coin.onclick=()=>{
-      coins+=power
-      total+=power
-      draw()
+      loadProgress()
+      progress.taps=(progress.taps+1)%10
+      const gain=Math.min(Number.MAX_SAFE_INTEGER,progress.power*(progress.taps===0?1+progress.combo:1))
+      progress.coins=Math.min(Number.MAX_SAFE_INTEGER,progress.coins+gain)
+      progress.total=Math.min(Number.MAX_SAFE_INTEGER,progress.total+gain)
+      saveProgress()
       animate(token,[{scale:'.78'},{scale:'1.1'},{scale:'1'}],220)
       burst(coin,'#ffb835',8)
       if(reduced.matches)return
-      const gain=add(coin,'span','+'+power)
-      gain.style.left=(total%2?25:68)+'%'
-      animate(gain,[{transform:'translateY(0)'},{transform:'translateY(-74px)',opacity:0}],610).then(()=>gain.remove())
+      const label=add(coin,'span','+'+gain)
+      label.style.left=(progress.total%2?25:68)+'%'
+      animate(label,[{transform:'translateY(0)'},{transform:'translateY(-74px)',opacity:0}],610).then(()=>label.remove())
     }
     upgrade.onclick=()=>{
-      coins-=cost()
-      power++
-      const next=pixel(0,power)
-      token.replaceWith(next)
-      token=next
-      draw()
+      loadProgress()
+      if(progress.coins<cost()||!Number.isSafeInteger(cost())){draw();return}
+      progress.coins-=cost()
+      progress.power++
+      saveProgress()
       burst(coin,'#68ffcd',24)
       animate(token,[{transform:'rotateY(0)'},{transform:'rotateY(360deg)'}],500)
+    }
+    combo.onclick=()=>{
+      loadProgress()
+      if(progress.coins<comboCost()||!Number.isSafeInteger(comboCost())){draw();return}
+      progress.coins-=comboCost()
+      progress.combo++
+      saveProgress()
+      burst(coin,'#ffdf72',16)
     }
     draw()
   }

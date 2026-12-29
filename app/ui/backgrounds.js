@@ -1,4 +1,5 @@
 'use strict'
+let selectedBackground
 function backgroundStore(action,data){
   return new Promise((resolve,reject)=>{
     const open=indexedDB.open('gobro-backgrounds',1)
@@ -95,7 +96,8 @@ async function showMyBackgrounds(){
     gallery.append(empty)
   }
   for(const {id,name,thumb,video} of records){
-    const tile=document.createElement('button'),img=new Image(),label=document.createElement('span')
+    const box=document.createElement('div'),tile=document.createElement('button'),img=new Image(),label=document.createElement('span')
+    box.className='backgroundTile'
     tile.type='button'
     tile.dataset.id=id
     tile.title=name
@@ -107,7 +109,21 @@ async function showMyBackgrounds(){
       $('problem').textContent=''
       await useBackground(await backgroundStore('get',id))
     })
-    gallery.append(tile)
+    const more=document.createElement('button')
+    more.type='button'
+    more.className='more'
+    more.textContent='⋯'
+    more.title='Действия: '+name
+    more.setAttribute('aria-label',more.title)
+    more.setAttribute('popovertarget','backgroundActions')
+    more.onclick=()=>{
+      selectedBackground=id
+      const r=more.getBoundingClientRect()
+      $('backgroundActions').style.left=Math.max(4,r.right-160)+'px'
+      $('backgroundActions').style.top=Math.max(4,Math.min(innerHeight-52,r.bottom+4))+'px'
+    }
+    box.append(tile,more)
+    gallery.append(box)
   }
   markSelection()
   gallery.querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest'})
@@ -149,15 +165,22 @@ for(const [buttonId,inputId] of [['addPhoto','photoFile'],['addVideo','videoFile
     if(file)run(()=>addBackground(file,inputId==='videoFile'))
   }
 }
-click('removeBackground',async()=>{
-  if(!personal)return
-  const id=currentHero
+async function removeMyBackground(id){
+  if(!id?.startsWith('local-'))return
   await backgroundStore('delete',id)
   localStorage.removeItem(id)
-  localStorage.setItem('portrait','@dawn')
-  await loadPortrait()
+  if(chosenHero()===id){
+    localStorage.setItem('portrait','@dawn')
+    await loadPortrait()
+  }
   await showMyBackgrounds()
+  gallery.querySelector('button')?.focus()
+}
+click('deleteBackground',async()=>{
+  $('backgroundActions').hidePopover()
+  await removeMyBackground(selectedBackground)
 })
+click('removeBackground',()=>personal&&removeMyBackground(currentHero))
 window.addEventListener('storage',e=>{
   if(e.key==='portrait'&&!privateMode)run(async()=>{
     await loadPortrait()
