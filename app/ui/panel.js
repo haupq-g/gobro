@@ -634,6 +634,7 @@ window.receive=(id,event)=>run(async()=>{
     if(tabs.length>1)call('prepare').catch(say)
     return
   }
+  if('loginDraft'in event)return applyLoginDraft(id,event)
   if('loginForm'in event)return offerLogin(id,event)
   if('loginPick'in event)return pickLogin(id,event)
   if(event.job)return updateJob(event)

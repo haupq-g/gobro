@@ -13,7 +13,14 @@
     e.stopImmediatePropagation()
     enter=true
   },true)
-  addEventListener('focusin',()=>{focus++;typing=false;picker=null},true)
+  function reopen(){focus++;typing=false;picker=null}
+  addEventListener('focusin',reopen,true)
+  addEventListener('pointerdown',e=>{
+    if(e.isTrusted&&e.button===0&&e.target===document.activeElement&&e.target instanceof HTMLInputElement)reopen()
+  },true)
+  addEventListener('keydown',e=>{
+    if(e.isTrusted&&!e.isComposing&&e.key==='ArrowDown'&&!picker&&e.target instanceof HTMLInputElement)reopen()
+  },true)
   addEventListener('input',e=>{
     if(e.isTrusted){edited.add(e.target);typing=true;picker=null}
   },true)

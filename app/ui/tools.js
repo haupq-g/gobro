@@ -134,7 +134,8 @@ function loginHint(){
   const key=$('saveSiteLogin')
   const match=!privateMode&&active?.url&&!active.busy&&!active.error&&loginOrigins.has(new URL(active.url).origin)
   key.classList.toggle('hasLogins',!!match)
-  key.title=match?'Показать сохранённые логины этого сайта':'Сохранить пароль для сайта'
+  key.classList.toggle('canSave',!match&&/^https?:\/\//i.test(active?.url))
+  key.title=match?'Показать сохранённые логины этого сайта':'Сохранить логин и пароль для сайта'
   key.setAttribute('aria-label',key.title)
   const page=match&&active.url.startsWith('https://')?active.id+' '+active.url:''
   if(page!==loginPage){
@@ -142,7 +143,7 @@ function loginHint(){
     if(page){
       loginPage=page
       probeForm()
-      probeTimer=setInterval(probeForm,200)
+      probeTimer=setInterval(probeForm,80)
     }
   }
 }
@@ -179,10 +180,21 @@ click('openChat',()=>openService('https://search.brave.com/ask'))
 click('addonStore',()=>openService('https://chromewebstore.google.com/category/extensions'))
 for(const tab of paneButtons)tab.onclick=()=>run(()=>selectPane(tab.dataset.pane))
 
+let loginRequest=0
+function applyLoginDraft(id,{loginDraft,origin,request}){
+  if(request!==loginRequest||id!==active?.id||!sheet.open||$('newLogin').hidden||
+     $('loginSite').value!==origin||$('loginUser').value||$('loginPass').value)return
+  if(vaultItems.some(i=>new URL(i.url).origin===origin&&i.username===loginDraft.username))return
+  $('loginUser').value=loginDraft.username
+  $('loginPass').value=loginDraft.password
+}
 function showSaveForm(site){
   $('newLogin').hidden=false
   $('loginSite').value=site
   $('loginUser').focus()
+  const request=++loginRequest
+  if(!window.gobroCall&&site.startsWith('https://')&&new URL(active.url).origin===site)
+    call('readLogin',active.id,{origin:site,readLogin:true,request}).catch(say)
 }
 async function showUnlock(){
   clearVault()
@@ -316,7 +328,7 @@ for(const [id,form] of [['addLogin','newLogin'],['exportCsv','exportForm']]){
     for(const f of [$('newLogin'),$('exportForm')]){f.reset();f.hidden=true}
     if(open){
       $(form).hidden=false
-      if(form==='newLogin'&&/^https?:\/\//i.test(active.url))$('loginSite').value=new URL(active.url).origin
+      if(form==='newLogin'&&/^https?:\/\//i.test(active.url))return showSaveForm(new URL(active.url).origin)
       $(form).querySelector('input').focus()
     }
   })
@@ -328,7 +340,7 @@ submit('newLogin',async()=>{
   updateLogins(await call('vaultAdd',0,entry))
   $('newLogin').reset()
   $('newLogin').hidden=true
-  $('importResult').textContent='Пароль сохранён'
+  $('importResult').textContent='Логин и пароль сохранены'
   $('logins').scrollTop=$('logins').scrollHeight
 })
 click('importCsv',async()=>{

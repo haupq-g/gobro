@@ -296,7 +296,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         }
         "permission"=>native::answer(id,value["token"].as_u64().ok_or("Запрос истёк")?,value["allow"]==true)?,
         "hideLogins"=>login_picker::hide(panel.label()),
-        "fillLogin"|"probeLogin"|"showLogins" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
+        "readLogin"|"fillLogin"|"probeLogin"|"showLogins" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
             let target=view()?;
             let origin=target.url()?;
             if origin.scheme()!="https"||!data::allowed(&origin)||value["origin"]!=origin.origin().ascii_serialization(){
@@ -310,7 +310,15 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 return Ok(Value::Null)
             }
             let script=format!("({})({})",include_str!("fill-login.js"),value);
-            if action=="probeLogin"{
+            if action=="readLogin"{
+                target.eval_with_callback(script,move|result|{
+                    let entry=serde_json::from_str::<Value>(&result).unwrap_or_default();
+                    if entry["username"].as_str().is_some_and(|s|s.len()<=4096)
+                        &&entry["password"].as_str().is_some_and(|s|(1..=16384).contains(&s.len())){
+                        let _=deliver(&panel,id,&json!({"loginDraft":entry,"origin":value["origin"],"request":value["request"]}));
+                    }
+                })?;
+            }else if action=="probeLogin"{
                 target.eval_with_callback(format!("[window.gobroPicker,{script}]"),move|result|{
                     let result=serde_json::from_str::<Value>(&result).unwrap_or_default();
                     let form=&result[1];

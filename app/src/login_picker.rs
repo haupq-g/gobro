@@ -81,7 +81,7 @@ pub fn show(panel:&tauri::Webview,site:&tauri::Webview,tab:u32,value:&Value)->su
     let left=coord(0).clamp(0,size.width as i32-width);
     let below=coord(2)+px(4.);
     let above=coord(1)-px(4.);
-    let space=above.max(size.height as i32-below);
+    let space=if above>=line+2{above}else{size.height as i32-below};
     if space<line+2{return Ok(())}
     let height=line*(rows.len().min(5) as i32).min((space-2)/line)+2;
     let top=if above>=height{above-height}else{below};
@@ -100,7 +100,7 @@ pub fn show(panel:&tauri::Webview,site:&tauri::Webview,tab:u32,value:&Value)->su
         SendMessageW(list,LB_SETITEMHEIGHT,None,Some(LPARAM(line as isize)));
         for row in rows{
             let name:String=row.as_str().unwrap_or_default().chars().filter(|c|!c.is_control()).take(128).collect();
-            let text=HSTRING::from(format!("  ••••••••    {name}"));
+            let text=HSTRING::from(format!("  {name}    ••••••••"));
             if SendMessageW(list,LB_ADDSTRING,None,Some(LPARAM(text.as_ptr() as isize))).0<0{
                 return Err("Не удалось показать список логинов".into())
             }

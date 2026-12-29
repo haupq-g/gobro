@@ -1,4 +1,4 @@
-({origin,username,password,probe,automatic,field})=>{
+({origin,username,password,readLogin,probe,automatic,field})=>{
   if(window!==window.top||location.protocol!=='https:'||location.origin!==origin)return
   const visible=input=>{
     const r=input.getBoundingClientRect()
@@ -24,6 +24,10 @@
     form?.querySelector('h1,h2,legend')?.textContent,submit?.textContent,submit?.value,
     secret?.id,secret?.name,secret?.placeholder,user?.name,user?.id].join(' ')
   if(/sign[\s_-]*up|register|registration|create[\s_-]*account|регистрац|зарегистр|создать аккаунт|(?:new|change|reset|update|forgot|confirm)[\s_/-]*(?:pass|pwd)|password[\s_/-]*(?:change|reset|update)|(?:смен|измен|сброс|новый).*парол/i.test(purpose))return
+  if(readLogin){
+    if(!secret?.value||fields.length!==1||inputs.filter(i=>i.type==='password').length!==1)return
+    return {username:user?.value||'',password:secret.value}
+  }
   const stage=(user?1:0)+(secret?2:0)
   const info=window.gobroField
   const identity=[user&&info(user).id,secret&&info(secret).id].join('-')
