@@ -32,7 +32,7 @@ fn derive(master:&str,salt:&[u8])->Result<Key>{
     Ok(key)
 }
 
-fn dpapi(bytes:&[u8],protect:bool)->Result<Vec<u8>>{
+pub(crate) fn dpapi(bytes:&[u8],protect:bool)->Result<Vec<u8>>{
     let input=CRYPT_INTEGER_BLOB{cbData:bytes.len().try_into()?,pbData:bytes.as_ptr().cast_mut()};
     let mut out=CRYPT_INTEGER_BLOB::default();
     unsafe{

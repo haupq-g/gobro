@@ -26,7 +26,7 @@
     ['#d3a5ff',0,102,255,255,126,60,24,0],
     ['#ff8073',124,126,124,112,64,64,224,0]
   ]
-  function pixel(id){
+  function pixel(id,level=1){
     const [color,...rows]=sprites[id]
     const canvas=document.createElement('canvas')
     canvas.width=canvas.height=8
@@ -34,7 +34,9 @@
     const ctx=canvas.getContext('2d')
     if(id===0){
       canvas.width=canvas.height=16
-      const palette=['','#6a293e','#c55926','#f69422','#ffca34','#fff5a2']
+      const hue=(level-1)*137%360
+      const palette=level===1?['','#6a293e','#c55926','#f69422','#ffca34','#fff5a2']:
+        ['',...[19,35,51,67,89].map((light,i)=>`hsl(${hue+i*6} 85% ${light}%)`)]
       const rows=['0000011111100000','0001155555411000','0015544444443100',
         '0154422222244310','0154233333324310','1542345555432431',
         '1542345225432431','1542345222232431','1442345255432431',
@@ -46,6 +48,17 @@
           ctx.fillRect(x,y,1,1)
         }
       }))
+      if(level>1){
+        const [, ...mark]=sprites[1+(level-2)%5]
+        ctx.fillStyle=palette[3]
+        ctx.fillRect(4,4,8,8)
+        mark.forEach((bits,y)=>{
+          for(let x=0;x<8;x++)if(bits&(128>>x)){
+            ctx.fillStyle=y<4?palette[5]:palette[1]
+            ctx.fillRect(4+x,4+y,1,1)
+          }
+        })
+      }
       return canvas
     }
     rows.forEach((row,y)=>{
@@ -205,7 +218,7 @@
     const coin=add(view,'button')
     coin.className='gameCoin'
     sky(coin)
-    const token=pixel(0)
+    let token=pixel(0)
     coin.append(token)
     coin.setAttribute('aria-label','Получить монеты')
     const strength=add(coin,'strong')
@@ -213,12 +226,13 @@
     meter.className='gameMeter'
     const fill=add(meter,'div')
     const upgrade=add(view,'button')
+    const cost=()=>power*(10+5*Math.min(power-1,7))
     function draw(){
       score(coins,'Монеты',total)
       strength.textContent='За клик +'+power+'  •  Всего '+total
-      upgrade.textContent='Усилить клик на 1 за '+power*10
-      upgrade.disabled=coins<power*10
-      fill.style.width=Math.min(100,coins*10/power)+'%'
+      upgrade.textContent='Усилить клик на 1 за '+cost()
+      upgrade.disabled=coins<cost()
+      fill.style.width=Math.min(100,coins*100/cost())+'%'
     }
     coin.onclick=()=>{
       coins+=power
@@ -232,8 +246,11 @@
       animate(gain,[{transform:'translateY(0)'},{transform:'translateY(-74px)',opacity:0}],610).then(()=>gain.remove())
     }
     upgrade.onclick=()=>{
-      coins-=power*10
+      coins-=cost()
       power++
+      const next=pixel(0,power)
+      token.replaceWith(next)
+      token=next
       draw()
       burst(coin,'#68ffcd',24)
       animate(token,[{transform:'rotateY(0)'},{transform:'rotateY(360deg)'}],500)
@@ -327,7 +344,7 @@
   }
   function match(score){
     const cells=board(7), tiles=[], names=['Монета','Мина','Кристалл','Лист','Сердце']
-    const hint=add(view,'small','Выбери две соседние фишки по горизонтали или вертикали.')
+    const hint=add(view,'small','Перетащи фишку на соседнюю по горизонтали или вертикали.')
     let points=0, selected=-1, busy=false
     const random=()=>Math.floor(Math.random()*5)
     function lines(){
@@ -391,7 +408,36 @@
       const size=step()
       return Promise.all(distances.map((d,i)=>d&&slide(i,0,-d*size,160+55*d)))
     }
-    cells.forEach((cell,i)=>cell.onclick=async()=>{
+    let drag,dragged=false
+    cells.forEach((cell,i)=>{
+      cell.onpointerdown=e=>{
+        if(busy||drag||!e.isPrimary||e.button!==0)return
+        dragged=false
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY}
+        cell.setPointerCapture(e.pointerId)
+      }
+      cell.onpointermove=e=>{
+        if(drag?.id!==e.pointerId)return
+        const x=e.clientX-drag.x,y=e.clientY-drag.y
+        if(Math.hypot(x,y)<5&&!dragged)return
+        dragged=true
+        cell.firstChild.style.translate=x+'px '+y+'px'
+        cell.firstChild.style.zIndex=3
+      }
+      cell.onlostpointercapture=cell.onpointercancel=cell.onpointerup=e=>{
+        if(drag?.id!==e.pointerId)return
+        drag=null
+        cell.firstChild.style.translate=cell.firstChild.style.zIndex=''
+        if(!dragged||e.type!=='pointerup')return
+        const j=cells.indexOf(document.elementFromPoint(e.clientX,e.clientY)?.closest('button'))
+        if(j<0||Math.abs(i%7-j%7)+Math.abs(Math.floor(i/7)-Math.floor(j/7))!==1)return
+        selected=i
+        move(j)
+      }
+      cell.onclick=e=>{if(!drag&&(!e.detail||!dragged))move(i)}
+    })
+    async function move(i){
+      const cell=cells[i]
       if(busy)return
       const active=()=>cell.isConnected&&dialog.open
       const a=selected
@@ -444,7 +490,7 @@
         await drop(Array(49).fill(7))
       }
       busy=false
-    })
+    }
     deal()
     score(0,'Счёт')
     busy=true

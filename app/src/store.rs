@@ -160,7 +160,7 @@ pub fn command(db:&Connection,action:&str,id:u32,v:&Value)->Result<Value>{
     Ok(Value::Null)
 }
 
-fn snapshot(v:&Value)->Result<Value>{
+pub(crate) fn snapshot(v:&Value)->Result<Value>{
     let tabs=v["tabs"].as_array().ok_or("Недопустимый список вкладок")?;
     let active=v["active"].as_u64().ok_or("Нет активной вкладки")?;
     if tabs.len()>100||active>=tabs.len() as u64{return Err("Сессия должна содержать от 1 до 100 вкладок".into())}

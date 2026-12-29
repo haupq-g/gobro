@@ -8,6 +8,7 @@ mod project;
 mod downloads;
 mod vault;
 mod extensions;
+mod update;
 use serde_json::{json,Value};
 use std::{path::PathBuf,sync::atomic::{AtomicU32,AtomicBool,Ordering::SeqCst}};
 use tauri::{Manager,AppHandle,Webview,WebviewUrl,PhysicalSize,PhysicalPosition,webview::WebviewBuilder};
@@ -85,6 +86,8 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
     let private=PRIVATE.load(SeqCst);
     let text=||value.as_str().ok_or("Нужна строка");
     match action {
+        "updateResume" if !private=>return update::resume(&dir),
+        "updateReady" if !private=>update::ready(&dir)?,
         "diagnostics"=>return Ok(json!({
             "version":env!("CARGO_PKG_VERSION"),"arch":std::env::consts::ARCH,
             "runtime":tauri::webview_version().ok(),"debug":cfg!(debug_assertions),"database":app.try_state::<Database>().is_some()
@@ -219,6 +222,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                     .data_directory(dir.join(if private{"PrivateSites"}else{"Sites"}))
                     .browser_extensions_enabled(!private)
                     .initialization_script(SITE_FONT.as_str())
+                    .initialization_script("window.gobroEdited=false; for(const event of ['input','change']) addEventListener(event,()=>window.gobroEdited=true,true)")
                     .incognito(private)
                     .on_navigation(|u|u.as_str()=="about:blank"||data::allowed(u))
                     .on_document_title_changed(move|v,title|send(v.app_handle(),id,json!({"title":title.chars().take(256).collect::<String>()})));
@@ -406,47 +410,6 @@ async fn menu_preview(webview:Webview,id:u32)->std::result::Result<tauri::ipc::R
     }).map_err(|e|e.to_string())?;
     rx.recv_timeout(std::time::Duration::from_millis(350)).map(tauri::ipc::Response::new).map_err(|_|"Нет кадра".into())
 }
-fn available_update(releases:&[Value],current:[u32;3])->Option<Value>{
-    releases.iter().filter_map(|release|{
-        if release["draft"]!=false{return None}
-        let version=release["tag_name"].as_str()?.strip_prefix('v')?;
-        let mut parts=version.split('.');
-        let key:[u32;3]=[parts.next()?.parse().ok()?,parts.next()?.parse().ok()?,parts.next()?.parse().ok()?];
-        if key<=current||format!("{}.{}.{}",key[0],key[1],key[2])!=version{return None}
-        let name=format!("Gobro-Setup-{version}.exe");
-        let url=format!("https://github.com/haupq-g/gobro/releases/download/v{version}/{name}");
-        release["assets"].as_array()?.iter().find(|a|a["name"]==name&&a["state"]=="uploaded"&&a["browser_download_url"]==url)?;
-        Some((key,json!({"version":version,"url":url,"preview":release["prerelease"]==true})))
-    }).max_by_key(|r|r.0).map(|r|r.1)
-}
-fn check_update()->Result<Value>{
-    use std::time::{Instant,Duration};
-    static CACHE:std::sync::Mutex<Option<(Instant,Value)>>=std::sync::Mutex::new(None);
-    let mut cache=CACHE.lock().map_err(|_|"Ошибка проверки обновлений")?;
-    if let Some((at,value))=cache.as_ref() && at.elapsed()<Duration::from_secs(65){
-        return Ok(value.clone())
-    }
-    let agent:ureq::Agent=ureq::Agent::config_builder().https_only(true)
-        .timeout_global(Some(std::time::Duration::from_secs(12))).build().into();
-    let bytes=agent.get("https://api.github.com/repos/haupq-g/gobro/releases?per_page=10")
-        .header("User-Agent",concat!("Gobro/",env!("CARGO_PKG_VERSION"))).call()?
-        .body_mut().with_config().limit(2*1024*1024).read_to_vec()?;
-    let releases:Vec<Value>=serde_json::from_slice(&bytes)?;
-    let current=[env!("CARGO_PKG_VERSION_MAJOR").parse()?,env!("CARGO_PKG_VERSION_MINOR").parse()?,env!("CARGO_PKG_VERSION_PATCH").parse()?];
-    let result=available_update(&releases,current).unwrap_or(Value::Null);
-    *cache=Some((Instant::now(),result.clone()));
-    Ok(result)
-}
-#[test]
-fn update_selection(){
-    let mut list=[json!({"tag_name":"v0.1.30","draft":false,"prerelease":true,"assets":[{
-        "state":"uploaded","name":"Gobro-Setup-0.1.30.exe",
-        "browser_download_url":"https://github.com/haupq-g/gobro/releases/download/v0.1.30/Gobro-Setup-0.1.30.exe"}]})];
-    assert_eq!(available_update(&list,[0,1,9]).unwrap()["preview"],true);
-    assert!(available_update(&list,[0,1,30]).is_none());
-    list[0]["assets"][0]["browser_download_url"]=json!("https://example.org/setup.exe");
-    assert!(available_update(&list,[0,1,9]).is_none());
-}
 fn completions(query:&str)->Result<Value>{
     if !(2..=100).contains(&query.chars().count())||!query.chars().all(|c|c.is_alphabetic()||c==' '||c=='-'){
         return Ok(json!([]))
@@ -489,9 +452,16 @@ async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result:
         return tauri::async_runtime::spawn_blocking(move||completions(value.as_str().unwrap_or("")).unwrap_or(json!([])))
             .await.map_err(|_|"Ошибка подсказок".to_owned())
     }
-    if action=="checkUpdate"{
+    if matches!(action.as_str(),"checkUpdate"|"downloadUpdate"|"installUpdate"){
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
-        return tauri::async_runtime::spawn_blocking(||check_update().map_err(|e|e.to_string()))
+        return tauri::async_runtime::spawn_blocking(move||{
+            let version=value.as_str().unwrap_or_default();
+            match action.as_str(){
+                "downloadUpdate"=>update::download(&webview,version),
+                "installUpdate"=>update::install(&webview,version,id.into()),
+                _=>update::check(),
+            }.map_err(|e|e.to_string())
+        })
             .await.map_err(|_|"Не удалось проверить обновления")?
     }
     if action.starts_with("vault")||action.starts_with("addon"){
@@ -583,9 +553,9 @@ fn main(){
     if tauri::webview_version().is_err(){
         startup_error("Не удалось найти WebView2. Установите или восстановите Microsoft Edge WebView2 Runtime (Evergreen x64) с сайта Microsoft и запустите gobro снова. Без сети используйте автономный установщик.")
     }
-    tauri::Builder::default().invoke_handler(tauri::generate_handler![control,portrait,menu_preview]).setup(|app|{
+    let app=tauri::Builder::default().invoke_handler(tauri::generate_handler![control,portrait,menu_preview]).setup(|app|{
         let test=cfg!(debug_assertions)&&std::env::args().any(|a|a=="--test");
-        let dir=if test{
+        let dir=if test&&std::env::var_os("GOBRO_QA_ID").is_none(){
             std::env::temp_dir().join("gobro-demo-test")
         }else if let Some(id)=std::env::var_os("GOBRO_QA_ID"){
             let id=id.to_str().ok_or("Invalid QA profile")?;
@@ -597,7 +567,11 @@ fn main(){
         let private=std::env::args().any(|a|a=="--private");
         PRIVATE.store(private,SeqCst);
         std::fs::create_dir_all(&dir)?;
-        if !private{
+        if private{
+            let lock=update::private_lock(&dir)?;
+            lock.try_lock_shared()?;
+            app.manage(lock);
+        }else{
             let lock=std::fs::File::options().create(true).write(true).truncate(false).open(dir.join("profile.lock"))?;
             lock.try_lock()?;
             app.manage(lock);
@@ -631,5 +605,12 @@ fn main(){
             });
         }
         Ok(())
-    }).run(tauri::generate_context!()).unwrap_or_else(|_|startup_error("Не удалось запустить gobro. Проверьте, не открыт ли профиль в другом окне."));
+    }).build(tauri::generate_context!()).unwrap_or_else(|_|startup_error("Не удалось запустить gobro. Проверьте, не открыт ли профиль в другом окне."));
+    let code=app.run_return(|app,event|{
+        if matches!(event,tauri::RunEvent::Exit){
+            if let Some(lock)=app.try_state::<std::fs::File>(){let _=lock.unlock();}
+        }
+    });
+    update::finish();
+    std::process::exit(code);
 }

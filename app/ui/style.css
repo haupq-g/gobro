@@ -522,7 +522,17 @@ svg.glyph{
 #updateBanner:not([hidden]){position:fixed;z-index:5;right:8px;top:44px;max-width:calc(100vw - 16px);display:flex;align-items:center;gap:8px;padding:3px 4px 3px 14px;background:#28282e;color:#fafafa;border:1px solid #ffffff32;border-radius:9px;font-size:13px}
 #updateTitle{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #updateGet{background:#f4e3bf;color:#19191c;border-radius:6px;font-weight:650}
-#updateLater{font-size:20px}
+#updateBanner svg,#updateBanner button{flex:none}
+#updateMeter{width:90px;height:10px;appearance:none;border:0}
+#updateMeter::-webkit-progress-bar{background:#48454c}
+#updateMeter::-webkit-progress-value{background:repeating-linear-gradient(90deg,#9be5cb 0 7px,#28282e 7px 9px)}
+#restartNow{background:var(--raised)}
+#restartPrompt .row{justify-content:flex-end;gap:8px}
+@media(prefers-reduced-motion:no-preference){
+  #updateBanner[data-stage] #updateArrow{animation:update-drop .7s steps(4) infinite alternate}
+  #updateBanner[data-stage=restart] #updateArrow{transform-origin:8px 6px;rotate:180deg}
+  @keyframes update-drop{from{transform:translateY(-2px)}to{transform:translateY(1px)}}
+}
 #sheet:not([data-anchor]):has(#tools[data-mode=passwords]:not([hidden])){width:min(630px,96vw);border-radius:14px}
 #tools[data-mode=passwords] nav,#tools[data-mode=transfer] #loginCount{display:none}
 #tools #newLogin .row{margin-top:14px;justify-content:flex-end}

@@ -19,6 +19,9 @@ thread_local!{
 }
 
 pub use crate::paths::{destination,extension,local_path};
+pub fn active()->bool{
+    ASK.with_borrow(|q|!q.is_empty())||JOBS.with_borrow(|q|!q.is_empty())
+}
 pub fn browse(hwnd:HWND)->Result<String>{
     pick(hwnd,true)
 }

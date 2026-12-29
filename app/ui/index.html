@@ -120,6 +120,7 @@
 <button>Сохранить</button>
 </form>
 <section id="recovery"><p id="recoveryText"></p><button id="skip">Начать заново</button><button id="recover">Восстановить</button></section>
+<section id="restartPrompt"><p id="restartRisks"></p><p>Обычные вкладки откроются снова.</p><div class="row"><button id="restartLater">Позже</button><button id="restartNow">Перезапустить сейчас</button></div></section>
 <section id="library">
 <input id="filter" type="search" aria-label="Поиск по списку" placeholder="Найти по названию или адресу">
 <div class="row"><button id="addItem">Добавить</button><button id="addFolder">Новая папка</button></div>
@@ -191,9 +192,15 @@
 <p id="problem" role="alert"></p>
 </dialog><output id="message" hidden></output>
 <aside id="updateBanner" hidden aria-live="polite">
+<svg viewBox="0 0 16 16" width="32" height="32" aria-hidden="true" shape-rendering="crispEdges">
+<path fill="#925841" d="M1 11h3v2h8v-2h3v4H1z"/>
+<path fill="#ffcf75" d="M1 10h3v2h8v-2h3v3H1z"/>
+<path id="updateArrow" fill="#9be5cb" d="M6 1h4v5h3v1h-1v1h-1v1h-1v1H9v1H7v-1H6V9H5V8H4V7H3V6h3z"/>
+</svg>
 <strong id="updateTitle"></strong>
-<button id="updateGet" type="button" title="Скачать установщик с GitHub">Скачать</button>
-<button id="updateLater" type="button" aria-label="Напомнить при следующем запуске" title="Позже">×</button>
+<progress id="updateMeter" hidden aria-label="Загрузка обновления"></progress>
+<button id="updateGet" type="button">Обновить</button>
+<button id="updateLater" type="button">Позже</button>
 </aside>
 <div id="suggestions" role="listbox" aria-label="Подсказки поиска"></div>
 <dialog id="arcade" aria-labelledby="gameTitle">

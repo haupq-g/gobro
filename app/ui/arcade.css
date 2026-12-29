@@ -42,6 +42,9 @@
 #arcade .gameGrid{display:grid;position:relative;gap:3px;width:min(100%,52vh);margin:auto;background:var(--ink);border:4px solid var(--ink);overflow:hidden}
 #arcade .gameGrid button{min-width:0;border:0;padding:0;height:auto;aspect-ratio:1;display:grid;place-items:center;overflow:visible;background:#35335e;font:bold 20px monospace}
 #arcade .gameGrid canvas{width:69%;z-index:1}
+#arcade[data-game="2"] .gameGrid button{touch-action:none;cursor:grab}
+#arcade[data-game="2"] .gameGrid button:active{cursor:grabbing}
+#arcade[data-game="2"] .gameGrid canvas{pointer-events:none}
 #arcade[data-game="1"] .gameGrid button{background:#257975;box-shadow:inset 3px 3px #59b396,inset -3px -4px #104253}
 #arcade .gameGrid button.revealed{background:#18233b;color:#9be2fc;box-shadow:none}
 #arcade .gameGrid button.exploded{background:#9e3848;box-shadow:inset 0 0 0 3px #f47342}

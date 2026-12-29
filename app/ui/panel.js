@@ -53,7 +53,7 @@ const glyphs={
   addFolder:'folder',cancelItem:'close',confirmYes:'trash',confirmNo:'back',incognito:'private',
   saveFile:'save',permission:'shield',tabTools:'tabs',tabPicker:'search',rules:'shield',details:'info',diagnostics:'info',
   resetForm:'trash',clearConfirm:'trash',shortcut:'link',appearance:'palette',provider:'search',confirmDelete:'trash',
-  item:'book',recovery:'history',launchForm:'power',downloads:'download'
+  item:'book',recovery:'history',restartPrompt:'power',launchForm:'power',downloads:'download'
 }
 function icon(el,name,inline=false){
   if(!icons[name])return
@@ -1888,7 +1888,13 @@ run(async()=>{
   if(window.gobroCall)return initChromium()
   if(window.detachedFrom)return call('ready',window.detachedTab,window.detachedFrom)
   await create()
-  await startup()
+  const resume=privateMode?null:await call('updateResume')
+  await startup(resume)
+  if(resume){
+    await checkpoint()
+    await call('updateReady')
+    updateResult((resume.rollback?'Откат к Gobro ':'Обновлено до Gobro ')+resume.version)
+  }
   if(!privateMode){
     loadLoginHints()
     setTimeout(checkUpdate,3000)
@@ -1898,27 +1904,79 @@ run(async()=>{
   }
 })
 
+const banner=$('updateBanner'),getUpdate=$('updateGet'),later=$('updateLater'),meter=$('updateMeter')
 let dismissedVersion,checkingUpdate=false,lastCheck=0
+function updateResult(text){
+  delete banner.dataset.stage
+  $('updateTitle').textContent=text
+  getUpdate.hidden=meter.hidden=true
+  later.hidden=banner.hidden=false
+  later.textContent='Закрыть'
+  later.onclick=()=>banner.hidden=true
+}
+function updateProgress(stage,bytes,total){
+  banner.dataset.stage=stage
+  getUpdate.hidden=later.hidden=true
+  meter.hidden=stage!=='download'
+  if(!meter.hidden){
+    meter.max=total
+    meter.value=bytes
+  }
+  $('updateTitle').textContent=({download:'Загрузка · '+Math.floor(100*bytes/total)+'%',
+    verify:'Проверка подписи',install:'Установка',restart:'Перезапуск Gobro'})[stage]
+}
+function offerUpdate(release,label='Обновить',title){
+  updateResult(title||('Gobro '+release.version+(release.preview?' · Предрелиз':'')))
+  getUpdate.hidden=false
+  getUpdate.textContent=label
+  later.textContent='Позже'
+  later.onclick=()=>{
+    dismissedVersion=release.version
+    banner.hidden=true
+  }
+  getUpdate.onclick=async()=>{
+    try{
+      updateProgress('download',0,release.size)
+      await call('downloadUpdate',0,release.version)
+      run(()=>installUpdate(release,0))
+    }catch(error){
+      offerUpdate(release,'Повторить',String(error).includes('подпись')?'Неверная подпись пакета':'Не удалось загрузить или проверить пакет')
+    }
+  }
+}
+async function installUpdate(release,confirmed){
+  function defer(){
+    offerUpdate(release,'Перезапустить','Gobro '+release.version+' готов к установке')
+    click('updateGet',()=>installUpdate(release,0))
+  }
+  try{
+    if(sheet.open||$('arcade').open)return defer()
+    updateProgress('verify')
+    const risks=await call('installUpdate',confirmed,release.version)
+    if(!risks)return
+    defer()
+    $('restartRisks').textContent=[
+      risks&1?'На страницах может остаться несохранённый ввод.':'',
+      risks&2?'Активные загрузки прервутся.':'',
+      risks&4?'Открыто приватное окно. Оно останется в прежней версии.':''
+    ].filter(Boolean).join(' ')
+    click('restartLater',()=>dismiss())
+    click('restartNow',async()=>{
+      await dismiss()
+      await installUpdate(release,risks)
+    })
+    await dialog('restartPrompt','Перезапустить Gobro?')
+  }catch(e){
+    offerUpdate(release,'Повторить',String(e))
+  }
+}
 async function checkUpdate(){
-  if(privateMode||checkingUpdate||Date.now()-lastCheck<10000)return
+  if(privateMode||!banner.hidden||checkingUpdate||Date.now()-lastCheck<10000)return
   checkingUpdate=true
   lastCheck=Date.now()
   const release=await call('checkUpdate').catch(()=>null)
   checkingUpdate=false
-  if(!release||release.version===dismissedVersion)return
-  const banner=$('updateBanner')
-  $('updateTitle').textContent=(release.preview?'Предварительная версия':'Доступно обновление')+' Gobro '+release.version
-  $('updateLater').onclick=()=>{
-    dismissedVersion=release.version
-    banner.hidden=true
-  }
-  $('updateGet').onclick=()=>run(async()=>{
-    await create()
-    await navigate(release.url)
-    dismissedVersion=release.version
-    banner.hidden=true
-  })
-  banner.hidden=false
+  if(release&&release.version!==dismissedVersion)offerUpdate(release)
 }
 
 let section, items=[], editingItem, removing, suggestion=0
@@ -2156,12 +2214,24 @@ async function restoreSession(snapshot){
   }
   await choose(tabs[snapshot.active])
 }
-async function startup(){
+function updateSnapshot(){
+  if(!active||recoverable)return null
+  return {tabs:tabs.map(t=>t.url),active:tabs.indexOf(active),pins:pinCount(),groups:tabs.map(t=>t.group||''),
+    edited:sheet.open||$('arcade').open||tabs.some(t=>!!t.query||t.draft!==undefined)}
+}
+async function startup(resume){
   let state
   try{state=await call('startup')}
-  catch(e){say('Открыта новая вкладка. Проверьте локальную базу. '+e);return}
+  catch(e){if(resume)throw e;say('Открыта новая вкладка. Проверьте локальную базу. '+e);return}
   options=state.options
   recordSession=true
+  if(resume){
+    const all=resume.windows.flatMap((w,i)=>w.tabs.map((url,j)=>({
+      url,pinned:j<w.pins,group:w.groups[j],selected:i===0&&j===w.active
+    }))).sort((a,b)=>Number(b.pinned)-Number(a.pinned))
+    return restoreSession({tabs:all.map(t=>t.url),groups:all.map(t=>t.group),
+      pins:all.filter(t=>t.pinned).length,active:all.findIndex(t=>t.selected)})
+  }
   if(state.damaged){
     say('Данные запуска повреждены. Открыта новая вкладка.')
     return
