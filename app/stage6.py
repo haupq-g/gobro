@@ -339,9 +339,9 @@ def context():
     visit('/targets')
     js('run(async()=>{await create();await choose(tabs[0])});true')
     wait('tabs.length===2&&active.id===1')
-    site("""document.body.innerHTML='<p>Текст</p><a href="/abc">Ссылка</a><img width=32 height=32 alt="Рисунок">';document.oncontextmenu=e=>window.target=e.target.tagName;true""")
+    site("""document.body.innerHTML='<p>Текст</p><a href="/abc">Ссылка</a><img width=32 height=32 alt="Рисунок" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw=="><input value="demo">';document.oncontextmenu=e=>window.target=e.target.tagName;true""")
     before=c.u.GetClipboardSequenceNumber()
-    for tag in ('p','a','img','body'):
+    for tag in ('p','a','img','input','body'):
         xy=site(f"(()=>{{const r=document.querySelector('{tag}').getBoundingClientRect();return [r.x+3,r.y+3]}})()")
         if tag=='body':xy=[340,200]
         if tag=='p':site("getSelection().selectAllChildren(document.querySelector('p'));true")
@@ -356,7 +356,13 @@ def context():
         c.u.mouse_event(8,0,0,0,0)
         c.u.mouse_event(16,0,0,0,0)
         time.sleep(.2)
-        print('target',tag,site('window.target'))
+        menu=c.u.WindowFromPoint(c.wt.POINT(pt.x+18,pt.y+18))
+        name=c.ctypes.create_unicode_buffer(128)
+        c.u.GetClassNameW(menu,name,128)
+        assert name.value.startswith('Chrome_WidgetWin_') and c.u.GetAncestor(menu,2)!=c.hwnd,tag
+        c.u.keybd_event(27,0,0,0)
+        c.u.keybd_event(27,0,2,0)
+        time.sleep(.2)
         wait(f"window.target==='{tag.upper()}'",'site1')
         assert site('document.hasFocus()')
     assert c.u.GetClipboardSequenceNumber()==before
@@ -366,7 +372,7 @@ def context():
     wait('active.id!==1')
     js("call('page',1,{cmd:'print'}).catch(()=>window.rejected=true);true")
     wait('window.rejected')
-    print('PASS four context targets, focus, clipboard unchanged, IPC rejected and stale tab')
+    print('PASS five context targets, focus, clipboard unchanged, IPC rejected and stale tab')
     close()
 
 def access():

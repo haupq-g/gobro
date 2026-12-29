@@ -250,7 +250,7 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
     // External tabs never need the panel's native IPC bridge.
     settings.SetAreHostObjectsAllowed(false)?;
     settings.SetIsWebMessageEnabled(false)?;
-    settings.SetAreDefaultContextMenusEnabled(false)?;
+    settings.SetAreDefaultContextMenusEnabled(true)?;
     settings.SetAreDevToolsEnabled(false)?;
     settings.cast::<ICoreWebView2Settings4>()?.SetIsPasswordAutosaveEnabled(false)?;
     settings.cast::<ICoreWebView2Settings4>()?.SetIsGeneralAutofillEnabled(false)?;

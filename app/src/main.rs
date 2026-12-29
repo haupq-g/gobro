@@ -508,7 +508,7 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
         forms.SetIsPasswordAutosaveEnabled(false).unwrap();
         forms.SetIsGeneralAutofillEnabled(false).unwrap();
         s.SetAreHostObjectsAllowed(false).unwrap();
-        s.SetAreDefaultContextMenusEnabled(false).unwrap();
+        s.SetAreDefaultContextMenusEnabled(true).unwrap();
         s.SetAreDevToolsEnabled(false).unwrap();
         s.SetIsZoomControlEnabled(false).unwrap();
     })?;

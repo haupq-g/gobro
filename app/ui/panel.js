@@ -3,6 +3,9 @@ const $ = id => document.getElementById(id)
 const call = window.gobroCall || ((action,id=0,value=null) => window.__TAURI_INTERNALS__.invoke('control',{action,id,value}))
 const tabs = [], sheet = $('sheet'), address = $('address')
 let settings={hidden:[],links:[],search:'',rules:{enabled:false,hosts:[],exceptions:[]}}, active, full=false, video=false
+document.addEventListener('contextmenu',e=>{
+  if(!e.target.matches('input,textarea')&&!e.target.isContentEditable)e.preventDefault()
+})
 let privateMode=false
 let pending, editing, notice, queue=Promise.resolve()
 function say(text){
