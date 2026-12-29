@@ -1,5 +1,6 @@
-({origin,username,password,readLogin,probe,automatic,field})=>{
+({origin,username,password,readLogin,readyOnly,probe,automatic,field})=>{
   if(window!==window.top||location.protocol!=='https:'||location.origin!==origin)return
+  if(readyOnly&&!document.querySelector('input[type=password i]'))return
   const visible=input=>{
     const r=input.getBoundingClientRect()
     return !input.disabled&&!input.readOnly&&r.width>8&&r.height>8&&r.bottom>0&&r.right>0&&r.left<innerWidth&&r.top<innerHeight&&input.checkVisibility({opacityProperty:true,visibilityProperty:true})
@@ -24,6 +25,7 @@
     form?.querySelector('h1,h2,legend')?.textContent,submit?.textContent,submit?.value,
     secret?.id,secret?.name,secret?.placeholder,user?.name,user?.id].join(' ')
   if(/sign[\s_-]*up|register|registration|create[\s_-]*account|регистрац|зарегистр|создать аккаунт|(?:new|change|reset|update|forgot|confirm)[\s_/-]*(?:pass|pwd)|password[\s_/-]*(?:change|reset|update)|(?:смен|измен|сброс|новый).*парол/i.test(purpose))return
+  if(readyOnly)return {ready:!!(user?.value.trim()&&secret?.value)&&inputs.filter(i=>i.type==='password').length===1}
   if(readLogin){
     if(!secret?.value||fields.length!==1||inputs.filter(i=>i.type==='password').length!==1)return
     return {username:user?.value||'',password:secret.value}

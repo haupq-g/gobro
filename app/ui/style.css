@@ -580,6 +580,8 @@ svg.glyph{
  clip-path:polygon(25% 0,62.5% 0,62.5% 12.5%,75% 12.5%,75% 62.5%,87.5% 62.5%,87.5% 75%,100% 75%,100% 100%,75% 100%,75% 87.5%,62.5% 87.5%,62.5% 75%,12.5% 75%,12.5% 62.5%,0 62.5%,0 12.5%,12.5% 12.5%,12.5% 0,25% 0,25% 25%,25% 50%,50% 50%,50% 25%,25% 25%)}
 #suggestions [data-kind=layout]::before{background:#a6d9bb;clip-path:polygon(0 38%,38% 38%,38% 0,62% 0,62% 38%,100% 38%,100% 62%,62% 62%,62% 100%,38% 100%,38% 62%,0 62%)}
 @media(prefers-reduced-motion:no-preference){#suggestions:not(:empty){animation:tile-in .14s ease-out}}
+#pinLink[aria-pressed="true"]{color:#ffe4ab}
+#pinLink[aria-pressed="true"] svg{fill:currentColor}
 #saveSiteLogin.canSave,#saveSiteLogin.hasLogins{display:flex;align-items:center;gap:6px;padding:0 10px;background:#ffe4ab17;color:#ffe4ab;font:14px Consolas,monospace}
 #saveSiteLogin.canSave::after{content:"Сохранить пароль"}
 #saveSiteLogin.hasLogins::after{content:"Пароли"}

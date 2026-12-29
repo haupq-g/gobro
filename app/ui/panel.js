@@ -41,6 +41,7 @@ Object.assign(icons,{
   group:'M3 4h7v7H3Zm11 0h7v7h-7ZM3 15h7v6H3Zm11 0h7v6h-7Z',
   image:'M3 4h18v16H3ZM3 17l6-6 4 4 3-3 5 5M16 8h.1',
   palette:'M12 3a9 9 0 1 0 0 18q3 0 2-3t3-3q4 0 4-4a9 9 0 0 0-9-8ZM7 12h.5M10 8h.5M15 8h.5M17 11h.5',
+  star:'M12 2.5l3 6.1 6.8 1-4.9 4.8 1.15 6.75L12 18l-6.05 3.15L7.1 14.4 2.2 9.6l6.8-1Z',
   link:'M10 7l2-2a5 5 0 0 1 7 7l-2 2M7 10l-2 2a5 5 0 0 0 7 7l2-2M9 15l6-6',
   save:'M4 3h13l4 4v14H4ZM8 3v6h8V3M8 21v-8h9v8',
   power:'M12 2v10M7 5a9 9 0 1 0 10 0',
@@ -151,6 +152,7 @@ function draw(t){
   updatePlayer()
   if(t!==active)return
   loginHint()
+  syncStar()
   $('home').hidden=!!t.url
   syncPortrait()
   $('error').hidden=!t.error
@@ -1523,7 +1525,27 @@ async function loadPortrait(prepared){
     clip.load()
   }catch{if(currentHero===hero)unavailablePortrait()}
 }
+const star=$('pinLink')
+icon(star,'star')
+function syncStar(){
+  star.hidden=privateMode||!/^https?:/.test(active?.url)||!!active.error||active.busy
+  if(star.hidden)return
+  const pinned=settings.links.some(([,url])=>url===active.url)
+  star.setAttribute('aria-pressed',String(pinned))
+  star.title=pinned?'Убрать из ссылок под поиском':'Добавить под поиск'
+  star.setAttribute('aria-label',star.title)
+}
+click('pinLink',async()=>{
+  if(star.hidden||privateMode)return
+  const {url,title}=active
+  const links=settings.links.slice()
+  const index=links.findIndex(([,link])=>link===url)
+  if(index>=0)links.splice(index,1)
+  else links.push([Array.from(title?.trim()||new URL(url).hostname).slice(0,60).join(''),await call('link',0,url)])
+  await save(index<0?{links,hidden:settings.hidden.filter(id=>id!=='links')}:{links},false)
+})
 function paint(){
+  syncStar()
   if(!privateMode){
     const saved=localStorage.getItem('quickEngine')
     quick.value=engines.includes(saved)?saved:'Brave'
@@ -1938,7 +1960,7 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   if(!privateMode){
     icon($('openAddons'),'puzzle')
     icon($('openChat'),'chat')
-    $('saveSiteLogin').hidden=$('openAddons').hidden=$('openChat').hidden=false
+    $('openAddons').hidden=$('openChat').hidden=false
   }
   if(window.spare)return call('prepared')
   await loadHome()

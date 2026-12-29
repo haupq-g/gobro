@@ -82,7 +82,8 @@ function resetLoginOffer(){
 }
 function probeForm(){
   if(!active||active.busy||sheet.open||document.hidden||!loginPage)return
-  call('probeLogin',active.id,{origin:new URL(active.url).origin,probe:true,revision:loginRevision}).catch(hideLogins)
+  const origin=new URL(active.url).origin
+  call('probeLogin',active.id,{origin,readyOnly:!loginOrigins.has(origin),probe:true,revision:loginRevision}).catch(hideLogins)
 }
 async function useLogin(item,automatic=false){
   const revision=loginRevision,tab=active,stage=loginStage
@@ -103,6 +104,10 @@ function pickLogin(id,{loginPick,token}){
 }
 async function offerLogin(id,{loginForm:form,origin,revision}){
   if(!loginPage||revision!==loginRevision||active?.id!==id||sheet.open||new URL(active.url).origin!==origin)return
+  if(!loginOrigins.has(origin)){
+    $('saveSiteLogin').hidden=!form?.ready
+    return
+  }
   const stage=form?.stage||0
   if(form?.typingUser)pendingLogin.delete(active)
   if(stage!==loginStage||loginField!==(form?.field||'')){
@@ -132,18 +137,20 @@ async function offerLogin(id,{loginForm:form,origin,revision}){
 function loginHint(){
   if(active&&pendingLogin.has(active)&&(!active.url||pendingLogin.get(active).origin!==new URL(active.url).origin))pendingLogin.delete(active)
   const key=$('saveSiteLogin')
-  const match=!privateMode&&active?.url&&!active.busy&&!active.error&&loginOrigins.has(new URL(active.url).origin)
+  const eligible=!privateMode&&!window.gobroCall&&active?.url&&!active.busy&&!active.error
+  const match=!!eligible&&loginOrigins.has(new URL(active.url).origin)
+  const page=eligible&&active.url.startsWith('https://')?active.id+' '+active.url:''
+  if(!page||page!==loginPage||match)key.hidden=!match
   key.classList.toggle('hasLogins',!!match)
   key.classList.toggle('canSave',!match&&/^https?:\/\//i.test(active?.url))
   key.title=match?'Показать сохранённые логины этого сайта':'Сохранить логин и пароль для сайта'
   key.setAttribute('aria-label',key.title)
-  const page=match&&active.url.startsWith('https://')?active.id+' '+active.url:''
   if(page!==loginPage){
     resetLoginOffer()
     if(page){
       loginPage=page
       probeForm()
-      probeTimer=setInterval(probeForm,80)
+      probeTimer=setInterval(probeForm,match?80:300)
     }
   }
 }
