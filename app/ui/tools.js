@@ -61,7 +61,6 @@ click('openTransfer',()=>openPane('passwords',true))
 click('openTools',()=>openPane('passwords'))
 icons.key='M15 4a5 5 0 1 1-3.5 8.5L4 20H2v-4l8-8A5 5 0 0 1 15 4ZM16 8h1'
 icon($('saveSiteLogin'),'key')
-const accounts=$('siteAccounts')
 let loginPage='',loginStage=0,loginField='',probeTimer,loginRevision=0
 let pendingLogin=new WeakMap(),loginItems=[],pickerRect='',pickerToken=0,pickerFocus=null,chosenLogin
 function hideLogins(){
@@ -80,9 +79,6 @@ function resetLoginOffer(){
   chosenLogin=null
   pickerFocus=null
   hideLogins()
-  accounts.onchange=null
-  accounts.hidden=true
-  accounts.replaceChildren()
 }
 function probeForm(){
   if(!active||active.busy||sheet.open||document.hidden||!loginPage)return
@@ -115,18 +111,9 @@ async function offerLogin(id,{loginForm:form,origin,revision}){
     chosenLogin=null
     loginStage=stage
     loginField=form?.field||''
-    accounts.hidden=true
     if(!stage)return
     if(!loginItems.length)loginItems=await call('vaultMatches',0,{origin})
     if(revision!==loginRevision||!loginItems.length||sheet.open)return
-    accounts.replaceChildren(new Option('Выбрать логин',''))
-    loginItems.forEach((item,i)=>accounts.add(new Option(item.username||'Без логина',String(i))))
-    accounts.hidden=false
-    accounts.onchange=()=>{
-      const item=loginItems[accounts.selectedIndex-1]
-      accounts.selectedIndex=0
-      if(item)run(()=>useLogin(item))
-    }
     const pending=pendingLogin.get(active)
     const saved=stage&2&&pending?.origin===origin&&pending.until>Date.now()&&loginItems.find(i=>i.url===pending.item.url&&i.username===pending.item.username)
     if(loginItems.length===1||saved)await useLogin(saved||loginItems[0],true)

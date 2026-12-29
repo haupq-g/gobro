@@ -84,7 +84,7 @@ pub fn show(panel:&tauri::Webview,site:&tauri::Webview,tab:u32,value:&Value)->su
     let space=above.max(size.height as i32-below);
     if space<line+2{return Ok(())}
     let height=line*(rows.len().min(5) as i32).min((space-2)/line)+2;
-    let top=if below+height<=size.height as i32{below}else{above-height};
+    let top=if above>=height{above-height}else{below};
     if top<0||top+height>size.height as i32{return Ok(())}
     if let Some(owner)=PICKER.with_borrow(|p|p.as_ref().map(|p|p.panel.label().to_owned())){hide(&owner)}
     unsafe{
