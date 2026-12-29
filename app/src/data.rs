@@ -50,6 +50,8 @@ pub struct Settings {
     pub rules:Rules,
     pub search:String,
     pub hidden:Vec<String>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")]
+    pub toolbar:Vec<(String,String)>,
     pub links:Vec<(String,String)>
 }
 #[derive(Clone,Default,Serialize,Deserialize,Debug,PartialEq)]
@@ -97,7 +99,7 @@ pub const BRAVE:&str="https://search.brave.com/search?q={q}";
 impl Settings {
     fn valid(&self)->bool{
         self.rules.valid() && (self.search.is_empty()||template(&self.search)) && self.hidden.iter().all(|v|matches!(v.as_str(),"clock"|"field"|"links"|"background"))
-        && self.links.iter().all(|(name,s)|!name.trim().is_empty()&&name.len()<=240&&Url::parse(s).is_ok_and(|u|allowed(&u)))
+        && self.links.iter().chain(&self.toolbar).all(|(name,s)|!name.trim().is_empty()&&name.len()<=240&&Url::parse(s).is_ok_and(|u|allowed(&u)))
     }
 }
 #[test]

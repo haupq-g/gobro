@@ -960,7 +960,7 @@ function rememberFavicon(origin,source){
   favicons[origin]=source
   if(Object.keys(favicons).length>100)delete favicons[Object.keys(favicons)[0]]
   if(!privateMode)try{localStorage.setItem('favicons',JSON.stringify(favicons))}catch{}
-  for(const mark of document.querySelectorAll('#shortcuts i[data-origin],#tabs i[data-origin]')){
+  for(const mark of document.querySelectorAll('#shortcuts i[data-origin],#topLinks i[data-origin],#tabs i[data-origin]')){
     if(mark.dataset.origin===origin)siteImage(mark,source)
   }
 }
@@ -1534,22 +1534,57 @@ icon(star,'star')
 function syncStar(){
   star.hidden=privateMode||!/^https?:/.test(active?.url)||!!active.error||active.busy
   if(star.hidden)return
-  const pinned=settings.links.some(([,url])=>url===active.url)
+  const pinned=[settings.links,settings.toolbar||[]].some(list=>list.some(([,url])=>url===active.url))
   star.setAttribute('aria-pressed',String(pinned))
-  star.title=pinned?'Убрать из ссылок под поиском':'Добавить под поиск'
+  star.title=pinned?'Изменить место сохранения сайта':'Сохранить сайт'
   star.setAttribute('aria-label',star.title)
+}
+const topLinks=$('topLinks')
+let pinTarget
+function renderToolbar(){
+  const links=privateMode?[]:settings.toolbar||[]
+  topLinks.hidden=!links.length
+  topLinks.replaceChildren()
+  for(const [name,url] of links){
+    const open=siteButton(url,name)
+    const label=document.createElement('span')
+    label.textContent=name
+    open.append(label)
+    open.title=name+'\n'+url
+    topLinks.append(open)
+  }
+  reserveHints(hintHeight)
+}
+topLinks.onwheel=e=>{
+  if(e.ctrlKey||!e.deltaY||topLinks.scrollWidth<=topLinks.clientWidth)return
+  e.preventDefault()
+  topLinks.scrollLeft+=e.deltaY
 }
 click('pinLink',async()=>{
   if(star.hidden||privateMode)return
   const {url,title}=active
-  const links=settings.links.slice()
-  const index=links.findIndex(([,link])=>link===url)
-  if(index>=0)links.splice(index,1)
-  else links.push([Array.from(title?.trim()||new URL(url).hostname).slice(0,60).join(''),await call('link',0,url)])
-  await save(index<0?{links,hidden:settings.hidden.filter(id=>id!=='links')}:{links},false)
+  pinTarget=[Array.from(title?.trim()||new URL(url).hostname).slice(0,60).join(''),await call('link',0,url)]
+  $('pinName').textContent=pinTarget[0]
+  $('pinTop').checked=(settings.toolbar||[]).some(([,u])=>u===url)
+  $('pinBelow').checked=settings.links.some(([,u])=>u===url)
+  await dialog('pinPlaces','Где сохранить сайт?')
+  positionPopup('pinLink')
+})
+submit('pinPlaces',async()=>{
+  if(privateMode||!pinTarget||!sheet.open||$('pinPlaces').hidden)return
+  const pick=(list,checked)=>{
+    const rest=list.filter(([,u])=>u!==pinTarget[1])
+    if(!checked)return rest
+    return rest.length===list.length?[...list,pinTarget]:list
+  }
+  const below=$('pinBelow').checked
+  const next=await call('load')
+  await save({...next,toolbar:pick(next.toolbar||[],$('pinTop').checked),links:pick(next.links,below),
+    hidden:below?next.hidden.filter(id=>id!=='links'):next.hidden})
 })
 function paint(){
   syncStar()
+  renderToolbar()
   if(!privateMode){
     const saved=localStorage.getItem('quickEngine')
     quick.value=engines.includes(saved)?saved:'Brave'
@@ -1581,8 +1616,12 @@ async function save(changes,close=true){
   await call('save',0,next)
   settings=next
   paint()
+  if(!privateMode)try{localStorage.setItem('settingsChange',Date.now())}catch{}
   if(close)await dismiss()
 }
+window.addEventListener('storage',e=>{
+  if(!privateMode&&e.key==='settingsChange')run(async()=>{settings=await call('load');paint()})
+})
 const linkActions=$('linkActions')
 let selectedTile
 const inventory=$('shortcuts')
@@ -2126,11 +2165,13 @@ function* completions(prefix){
     yield prefix.slice(0,start)+searchWords.slice(i+1,searchWords.indexOf('\n',i+1))
   }
 }
-let hintHeight=0,selectedHint=-1
+let reservedHeight=0,hintHeight=0,selectedHint=-1
 function reserveHints(height){
-  if(height===hintHeight)return
+  const reserved=height+topLinks.offsetHeight
   hintHeight=height
-  call('hintHeight',height).catch(()=>{})
+  if(reserved===reservedHeight)return
+  reservedHeight=reserved
+  call('hintHeight',reserved).catch(()=>{})
 }
 function closeHints(){
   recentQueries=null

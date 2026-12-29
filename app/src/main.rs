@@ -281,7 +281,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             }else if value!=false{panel.set_focus()?}
         }
         "hintHeight"=>{
-            state(&w,|s|s.hints=id.min(420));
+            state(&w,|s|s.hints=id.min(454));
             layout(&w,w.inner_size()?)?;
         }
         "overlay"=>{

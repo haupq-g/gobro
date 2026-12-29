@@ -23,8 +23,9 @@
 <form id="finder" class="row nav" hidden><input id="term" aria-label="Найти на странице" maxlength="1024" autocomplete="off"><output id="matches" aria-live="polite"></output><button type="button" id="prior" aria-label="Предыдущее совпадение">↑</button><button aria-label="Следующее совпадение">↓</button><button id="endFind" type="button" aria-label="Закрыть поиск">×</button></form>
 <div class="row nav" id="navigation">
 <button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button>
-<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><button type="button" id="saveSiteLogin" title="Сохранить пароль для сайта" aria-label="Сохранить пароль для сайта" hidden></button><button type="button" id="pinLink" aria-label="Добавить под поиск" aria-pressed="false" hidden></button></form>
-</div></header>
+<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><button type="button" id="saveSiteLogin" title="Сохранить пароль для сайта" aria-label="Сохранить пароль для сайта" hidden></button><button type="button" id="pinLink" aria-label="Сохранить сайт" aria-haspopup="dialog" aria-pressed="false" hidden></button></form>
+</div>
+<nav id="topLinks" aria-label="Сохранённые сайты" hidden></nav></header>
 <main id="home">
 <canvas id="portrait" aria-hidden="true"></canvas>
 <div id="clock"><button id="crest" title="Руна усиления" aria-label="Руна усиления" aria-pressed="false"><i></i></button><time><svg aria-hidden="true" viewBox="0 0 25 7" shape-rendering="crispEdges"><path id="digits" fill="currentColor"/></svg></time><span id="date"></span></div>
@@ -51,6 +52,12 @@
 <img id="menuPreview" alt="">
 <dialog id="sheet" aria-labelledby="heading">
 <div class="row"><h2 id="heading"></h2><button id="dismiss" title="Закрыть">×</button></div>
+<form id="pinPlaces">
+  <p id="pinName" dir="auto"></p>
+  <label><input id="pinTop" type="checkbox">На верхней панели</label>
+  <label><input id="pinBelow" type="checkbox">Под поиском на новой вкладке</label>
+  <button id="pinApply" type="submit">Готово</button>
+</form>
 <div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
 <div id="tabTools">
 <button id="duplicateTab">Дублировать вкладку</button>

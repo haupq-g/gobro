@@ -587,3 +587,15 @@ svg.glyph{
 #saveSiteLogin.hasLogins::after{content:"Пароли"}
 @media(max-width:850px){#saveSiteLogin.canSave::after{display:none}}
 @media(max-width:600px){#saveSiteLogin.hasLogins::after{content:"";width:6px;height:6px;background:currentColor}}
+
+#topLinks{display:flex;align-items:center;height:34px;padding:0 8px 4px;gap:3px;overflow-x:auto;scrollbar-width:thin}
+#topLinks button{display:flex;align-items:center;gap:7px;flex:none;height:26px;padding:0 9px;border-radius:6px;font-size:12px}
+#topLinks span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:145px}
+#topLinks i,#topLinks i>*{display:block;width:16px;height:16px;object-fit:contain}
+body:has(#topLinks:not([hidden])) :is(main,#error){height:calc(100vh - 122px)}
+#sheet[data-anchor=pinLink]{width:min(330px,calc(100vw - 20px))}
+#pinName{color:var(--secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0 0 8px;font-size:13px}
+#pinPlaces label{display:flex;align-items:center;min-height:40px;cursor:pointer;border-radius:6px;padding:0 6px;font-size:13px}
+#pinPlaces label:hover{background:var(--hover)}
+#pinPlaces input{width:17px;height:17px;flex:none;margin:0 10px 0 0}
+#pinApply{width:100%;margin-top:12px;border-radius:6px;background:var(--focus);color:#17171a;font-weight:700}

@@ -12,11 +12,28 @@ def autofill():
  s.boot()
  s.goto('https://example.org/')
  assert js("$('saveSiteLogin').hidden&&!$('pinLink').hidden")
- s.click('pinLink')
- wait("$('pinLink').getAttribute('aria-pressed')==='true'&&settings.links.some(([,url])=>url===active.url)")
+ def places(top,below):
+  s.click('pinLink')
+  wait("sheet.open&&!$('pinPlaces').hidden")
+  for key,checked in [('pinTop',top),('pinBelow',below)]:
+   if js(f"$('{key}').checked")!=checked:s.click(key)
+  s.click('pinApply')
+  wait('!sheet.open')
+  assert js("!topLinks.hidden&&topLinks.childElementCount===1")==top
+  assert js("settings.links.some(([,url])=>url===active.url)")==below
+  assert js("document.querySelector('header').offsetHeight")==88+34*top
+  assert js("$('pinLink').getAttribute('aria-pressed')==='true'")==bool(top or below)
+ places(True,False)
+ places(True,True)
  assert js("!inventory.hidden&&!!$('links').querySelector('[data-tile] button')")
- s.click('pinLink')
- wait("$('pinLink').getAttribute('aria-pressed')==='false'")
+ s.close()
+ s.boot()
+ wait("!topLinks.hidden&&topLinks.childElementCount===1&&settings.links.length===1")
+ js("topLinks.firstChild.click();true")
+ wait("active.url==='https://example.org/'&&!active.busy&&!active.error")
+ places(False,True)
+ places(False,False)
+ print('PASS toolbar, both, restart, open, below and remove',flush=True)
  s.site("document.body.innerHTML='<form><input autocomplete=username value=demo><input type=password></form>';true")
  time.sleep(.65)
  assert js("$('saveSiteLogin').hidden")
