@@ -3,6 +3,8 @@ let vaultTimer, vaultItems=[], addonPreview, saveSite='', loginScope='',loginOri
 const paneButtons=$('tools').querySelectorAll('[data-pane]')
 
 function clearVault(){
+  $('clearPasswords').close()
+  $('deleteAllLogins').disabled=true
   saveSite=''
   loginScope=''
   $('loginCount').textContent=''
@@ -60,49 +62,85 @@ click('openTools',()=>openPane('passwords'))
 icons.key='M15 4a5 5 0 1 1-3.5 8.5L4 20H2v-4l8-8A5 5 0 0 1 15 4ZM16 8h1'
 icon($('saveSiteLogin'),'key')
 const accounts=$('siteAccounts')
-let loginPage='',loginStage=0,probeTimer
-const pendingLogin=new WeakMap()
+let loginPage='',loginStage=0,loginField='',probeTimer,loginRevision=0
+let pendingLogin=new WeakMap(),loginItems=[],pickerRect='',pickerToken=0,pickerFocus=null,chosenLogin
+function hideLogins(){
+  if(!pickerRect)return
+  pickerRect=''
+  pickerToken++
+  call('hideLogins').catch(()=>{})
+}
 function resetLoginOffer(){
   clearInterval(probeTimer)
+  loginRevision++
   loginPage=''
+  loginField=''
   loginStage=0
+  loginItems=[]
+  chosenLogin=null
+  pickerFocus=null
+  hideLogins()
   accounts.onchange=null
   accounts.hidden=true
   accounts.replaceChildren()
 }
 function probeForm(){
   if(!active||active.busy||sheet.open||document.hidden||!loginPage)return
-  call('probeLogin',active.id,{origin:new URL(active.url).origin,probe:true}).catch(()=>{})
+  call('probeLogin',active.id,{origin:new URL(active.url).origin,probe:true,revision:loginRevision}).catch(hideLogins)
 }
 async function useLogin(item,automatic=false){
-  const page=loginPage,tab=active,stage=loginStage
-  if(!page||!stage||!item||sheet.open)return
+  const revision=loginRevision,tab=active,stage=loginStage
+  if(!loginPage||!stage||!item||sheet.open)return
+  if(!automatic)hideLogins()
   const origin=new URL(tab.url).origin
   const password=stage&2?await call('vaultFill',0,{origin,...item}):null
-  if(page!==loginPage||tab!==active||stage!==loginStage||sheet.open)return
-  await call('fillLogin',tab.id,{origin,username:item.username,password,automatic})
+  if(revision!==loginRevision||tab!==active||stage!==loginStage||sheet.open)return
+  await call('fillLogin',tab.id,{origin,username:item.username,password,automatic,field:loginField})
+  chosenLogin=item
   if(!automatic&&stage===1)pendingLogin.set(tab,{origin,item,until:Date.now()+120000})
   if(stage&2)pendingLogin.delete(tab)
 }
-async function offerLogin(id,{loginStage:stage,origin}){
-  if(!loginPage||active?.id!==id||sheet.open||new URL(active.url).origin!==origin||stage===loginStage)return
-  accounts.hidden=true
-  loginStage=stage
-  if(!stage)return
-  const page=loginPage
-  const items=await call('vaultMatches',0,{origin})
-  if(page!==loginPage||!items.length||sheet.open)return
-  accounts.replaceChildren(new Option('Выбрать логин',''))
-  items.forEach((item,i)=>accounts.add(new Option(item.username||'Без логина',String(i))))
-  accounts.hidden=false
-  accounts.onchange=()=>{
-    const item=items[accounts.selectedIndex-1]
-    accounts.selectedIndex=0
-    if(item)run(()=>useLogin(item))
+function pickLogin(id,{loginPick,token}){
+  if(id!==active?.id||!pickerRect||token!==pickerToken)return
+  hideLogins()
+  if(loginPick>=0)return useLogin(loginItems[loginPick])
+}
+async function offerLogin(id,{loginForm:form,origin,revision}){
+  if(!loginPage||revision!==loginRevision||active?.id!==id||sheet.open||new URL(active.url).origin!==origin)return
+  const stage=form?.stage||0
+  if(form?.typingUser)pendingLogin.delete(active)
+  if(stage!==loginStage||loginField!==(form?.field||'')){
+    hideLogins()
+    pickerFocus=null
+    chosenLogin=null
+    loginStage=stage
+    loginField=form?.field||''
+    accounts.hidden=true
+    if(!stage)return
+    if(!loginItems.length)loginItems=await call('vaultMatches',0,{origin})
+    if(revision!==loginRevision||!loginItems.length||sheet.open)return
+    accounts.replaceChildren(new Option('Выбрать логин',''))
+    loginItems.forEach((item,i)=>accounts.add(new Option(item.username||'Без логина',String(i))))
+    accounts.hidden=false
+    accounts.onchange=()=>{
+      const item=loginItems[accounts.selectedIndex-1]
+      accounts.selectedIndex=0
+      if(item)run(()=>useLogin(item))
+    }
+    const pending=pendingLogin.get(active)
+    const saved=stage&2&&pending?.origin===origin&&pending.until>Date.now()&&loginItems.find(i=>i.url===pending.item.url&&i.username===pending.item.username)
+    if(loginItems.length===1||saved)await useLogin(saved||loginItems[0],true)
   }
-  const pending=pendingLogin.get(active)
-  const saved=pending?.origin===origin&&pending.until>Date.now()&&items.find(i=>i.url===pending.item.url&&i.username===pending.item.username)
-  if(items.length===1||saved)await useLogin(saved||items[0],true)
+  if(!form?.rect||!loginItems.length){
+    pickerFocus=null
+    return hideLogins()
+  }
+  const rect=form.rect.join(',')
+  if(pickerFocus===form.focus&&(!pickerRect||pickerRect===rect))return
+  pickerFocus=form.focus
+  pickerRect=rect
+  const rows=loginItems.map(i=>i.username||'Без логина')
+  await call('showLogins',id,{origin,rect:form.rect,rows,selected:loginItems.indexOf(chosenLogin),token:++pickerToken})
 }
 function loginHint(){
   if(active&&pendingLogin.has(active)&&(!active.url||pendingLogin.get(active).origin!==new URL(active.url).origin))pendingLogin.delete(active)
@@ -117,7 +155,7 @@ function loginHint(){
     if(page){
       loginPage=page
       probeForm()
-      probeTimer=setInterval(probeForm,700)
+      probeTimer=setInterval(probeForm,200)
     }
   }
 }
@@ -187,6 +225,24 @@ function showPasswords(result){
   vaultTimer=setTimeout(()=>run(()=>dismiss()),120000)
 }
 click('lockVault',()=>dismiss())
+const vaultChanges=new BroadcastChannel('gobro-vault')
+vaultChanges.onmessage=()=>run(()=>updateLogins({items:[]}))
+click('deleteAllLogins',()=>{
+  if(!vaultItems.length)return
+  $('clearCount').textContent=vaultItems.length
+  $('clearPasswords').showModal()
+  $('cancelClear').focus()
+})
+$('clearPasswords').oncancel=e=>{if(!window.gobroCall)e.preventDefault()}
+click('cancelClear',()=>$('clearPasswords').close())
+click('confirmClear',async()=>{
+  if(!$('clearPasswords').open)return
+  $('clearPasswords').close()
+  const result=await call('vaultDeleteAll',0,{confirmed:true,count:Number($('clearCount').textContent)})
+  vaultChanges.postMessage('cleared')
+  updateLogins(result)
+  $('findLogin').focus()
+})
 function updateLogins({items,report}){
   $('problem').textContent=$('findLogin').value=''
   const lines=[]
@@ -200,6 +256,10 @@ function updateLogins({items,report}){
   }
   $('importResult').textContent=lines.join('\n')
   vaultItems=items
+  if(!items.length){
+    $('clearPasswords').close()
+    pendingLogin=new WeakMap()
+  }
   resetLoginOffer()
   loginOrigins=new Set(items.map(item=>new URL(item.url).origin))
   loginHint()
@@ -228,6 +288,7 @@ function removeButton(fn){
   return button
 }
 function renderLogins(){
+  $('deleteAllLogins').disabled=!vaultItems.length
   const q=$('findLogin').value.toLowerCase(), list=$('logins')
   list.replaceChildren()
   const matches=vaultItems.filter(e=>(!loginScope||new URL(e.url).origin===loginScope)&&(e.url+' '+e.username).toLowerCase().includes(q))

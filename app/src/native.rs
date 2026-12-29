@@ -43,6 +43,9 @@ pub fn keys(c:&ICoreWebView2Controller,app:AppHandle,label:String)->Result<()>{
             a.VirtualKey(&mut k)?;
             a.KeyEventKind(&mut event)?;
             let ctrl=GetKeyState(VK_CONTROL.0 as i32)<0;
+            if !ctrl&&super::login_picker::key(&label,k,event==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN){
+                return a.SetHandled(true)
+            }
             let action=match (ctrl,k){
                 (true,70)=>"find",(true,80)=>"print",
                 (true,187|107)=>"larger",(true,189|109)=>"smaller",(true,48|96)=>"resetZoom",

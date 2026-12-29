@@ -23,14 +23,15 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
         if(command==='portrait')throw Error('No fixture video')
         switch(args.action){
           case 'media':window.mediaCommand=[args.id,args.value];return
-          case 'resolve':return 'https://'+args.value+'/'
+          case 'resolve':window.resolved=args.value;return 'https://'+args.value+'/'
           case 'quickSearch':window.lastSearch=args.value;return args.value.input==='soundcloud.com'?'https://soundcloud.com/':'https://example.com/'
           case 'load':return {hidden:[],links:[['YouTube','https://youtube.com/'],['SoundCloud','https://soundcloud.com/']],search:'',rules:{enabled:false,hosts:[],exceptions:[]}}
           case 'startup':return {options:{mode:'new'}}
           case 'nextTab':return ++next
           case 'private':case 'maximized':return false
           case 'portraits':return ['nevermore','nevermore','antimage_persona1','furion','skeleton_king','sylph','dark_willow','armadillo']
-          case 'history':case 'frequent':return []
+          case 'history':window.readHistory=true;return [{title:'погода из истории',url:'https://example.org/'}]
+          case 'frequent':return []
           default:return null
         }
       }}
@@ -76,6 +77,57 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert(await snapshot()===pausedShade,'Shading must stop with reduced motion')
     const search=await context.newPage()
     await search.goto('https://gobro.test/')
+    for(const id of ['query','address']){
+      await search.waitForFunction(()=>!!active)
+      await search.evaluate(id=>{$('field').hidden=id==='address'},id)
+      const input=search.locator('#'+id)
+      for(const [text,first] of [['пог','погода'],['gjujlf','погода'],['youtube','youtube music'],['example.org',undefined]]){
+        await input.fill(text)
+        const values=await search.evaluate(()=>Array.from(hintList.children,r=>r.value))
+        assert.equal(values[0],first)
+        assert.equal(new Set(values.map(v=>v.toLowerCase())).size,values.length)
+        assert(values.every(v=>!/[.:/]/.test(v)&&!v.includes('истории')))
+        if(first){
+          const box=await search.locator('#suggestions').boundingBox()
+          const form=await search.locator(id==='address'?'#bar':'#field').boundingBox()
+          assert(Math.abs(form.y-box.y-box.height-4)<2,JSON.stringify({box,form}))
+        }
+      }
+      assert(!await search.evaluate(()=>window.readHistory))
+      await input.fill('YouTube')
+      await input.press('ArrowDown')
+      assert.equal(await search.locator('#suggestions [aria-selected=true]').textContent(),'youtube music')
+      await input.press('Escape')
+      assert(await search.locator('#suggestions').isHidden())
+      await input.fill('gjujlf')
+      if(id==='query'){
+        await search.locator('#hint-0').click()
+        await search.waitForFunction(()=>window.lastSearch?.input==='погода'&&window.lastSearch.engine===quick.value)
+      }else{
+        await input.press('ArrowDown')
+        await input.press('Enter')
+        await search.waitForFunction(()=>window.resolved==='погода')
+      }
+      await search.reload()
+    }
+    await search.setViewportSize({width:540,height:430})
+    await search.emulateMedia({reducedMotion:'no-preference'})
+    await search.fill('#query','пог')
+    for(const mode of ['snow','rain','leaves','stars']){
+      await search.evaluate(mode=>changeWeather(mode),mode)
+      await search.waitForFunction(()=>!sky.hidden&&flakes.length>0&&hintList.childElementCount>0)
+      assert(await search.evaluate(mode=>{
+        const edge=$('field').getBoundingClientRect()
+        const p={x:edge.right+2,y:edge.top-10,vx:-120,vy:200,phase:0,rest:0}
+        advanceParticle(p,1,edge,mode)
+        return p.rest>0&&p.y===edge.top&&getComputedStyle(sky).pointerEvents==='none'
+      },mode))
+    }
+    await search.emulateMedia({reducedMotion:'reduce'})
+    await search.waitForFunction(()=>sky.hidden&&!weatherFrame)
+    await search.setViewportSize({width:1140,height:800})
+    await search.reload()
+    console.log('PASS both search inputs, local results, keyboard, click, above-field placement and four weather modes')
     const choose=async name=>{
       await search.click('#chooser')
       await search.click('#changeEngine')

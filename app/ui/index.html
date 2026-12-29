@@ -3,6 +3,7 @@
 <meta name="referrer" content="no-referrer">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="search.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
+<script defer src="weather.js"></script><script defer src="backgrounds.js"></script>
 <link rel="stylesheet" href="arcade.css"><script defer src="arcade.js"></script>
 </head><body>
 <header>
@@ -44,6 +45,7 @@
 <button id="homeBooks" title="Закладки"></button>
 <button id="custom" title="Вид новой вкладки"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill-rule="evenodd" d="M6 0h4v2h2V1h2v1h1v2h-1v2h2v4h-2v2h1v2h-1v1h-2v-1h-2v2H6v-2H4v1H2v-1H1v-2h1v-2H0V6h2V4H1V2h1V1h2v1h2ZM7 5v1H6v1H5v2h1v1h1v1h2v-1h1V9h1V7h-1V6H9V5Z"/></svg></button>
 </main>
+<canvas id="weatherLayer" aria-hidden="true" hidden></canvas>
 <section id="error" hidden><h1>Не удалось открыть страницу</h1><p id="reason"></p><button id="retry">Повторить</button></section>
 <img id="menuPreview" alt="">
 <dialog id="sheet" aria-labelledby="heading">
@@ -70,10 +72,24 @@
 <div class="sceneTabs" role="group" aria-label="Категории фонов">
 <button id="showScenes" type="button" aria-controls="gallery">Фоны <span></span></button>
 <button id="showHeroes" type="button" aria-controls="gallery">Герои Dota 2 <span></span></button>
+<button id="showMine" type="button" aria-controls="gallery">Мои фоны</button>
+</div>
+<div id="importBackground" class="row" hidden>
+<button type="button" id="addPhoto">Добавить фото</button>
+<button type="button" id="addVideo">Добавить видео</button>
+<input hidden type="file" id="photoFile" accept="image/jpeg,image/png,image/webp,image/avif,image/bmp">
+<input hidden type="file" id="videoFile" accept="video/mp4,video/webm,video/ogg,video/quicktime">
 </div>
 <input type="search" id="heroSearch" placeholder="Поиск героя" aria-label="Поиск героя" autocomplete="off" hidden>
 <div id="gallery" role="group" aria-label="Выбор фона"></div>
+<div id="cropControls" hidden>
+<label>Масштаб<input id="cropScale" type="range" min="100" max="250"></label>
+<label>По горизонтали<input id="cropX" type="range" min="0" max="100"></label>
+<label>По вертикали<input id="cropY" type="range" min="0" max="100"></label>
+<button type="button" id="removeBackground">Удалить из галереи</button>
 </div>
+</div>
+<label class="weatherRow">Погода<select id="weather"><option value="">Отключена</option><option value="snow">Снег</option><option value="rain">Дождь</option><option value="leaves">Падающие листья</option><option value="stars">Звездопад</option></select></label>
 <div class="sceneOptions">
 <label><input type="checkbox" value="background">Показывать фон</label>
 <label><input type="checkbox" id="darkRight">Тёмный фон справа</label>
@@ -81,8 +97,7 @@
 <label><input type="checkbox" id="homeGlow">Свечение</label>
 <label><input type="checkbox" value="field">Поле поиска</label>
 <label><input type="checkbox" value="links">Быстрые ссылки</label>
-<label><input type="checkbox" id="hints">Подсказки поиска</label>
-<label title="Отправлять вводимый текст в Google до нажатия Enter"><input type="checkbox" id="webHints">Онлайн от Google</label>
+<label title="Только текстовые запросы из локального словаря"><input type="checkbox" id="hints">Подсказки поиска</label>
 </div>
 <button id="applyHero">Готово</button>
 </form>
@@ -169,6 +184,12 @@
 <output id="importResult" role="status"></output>
 <h3 id="loginCount"></h3><input id="findLogin" type="search" placeholder="Поиск по адресу или логину" aria-label="Поиск по адресу или логину" autocomplete="off">
 <div id="logins"></div>
+<div class="vaultFooter"><button id="deleteAllLogins" aria-haspopup="dialog" disabled>Удалить все пароли</button></div>
+<dialog id="clearPasswords" aria-labelledby="clearTitle" aria-describedby="clearWarning">
+<h2 id="clearTitle">Удалить все пароли?</h2>
+<p id="clearWarning">Записей в хранилище — <strong id="clearCount"></strong>. Будут удалены все сохранённые логины и пароли, включая скрытые текущим фильтром. Отменить удаление нельзя.</p>
+<div class="row"><button id="cancelClear" autofocus>Отмена</button><button id="confirmClear">Удалить все пароли</button></div>
+</dialog>
 </div>
 </section>
 <section id="addons" hidden>

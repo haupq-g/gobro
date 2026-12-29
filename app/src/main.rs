@@ -7,6 +7,7 @@ mod paths;
 mod project;
 mod downloads;
 mod vault;
+mod login_picker;
 mod extensions;
 mod update;
 use serde_json::{json,Value};
@@ -226,6 +227,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                     .incognito(private)
                     .on_navigation(|u|u.as_str()=="about:blank"||data::allowed(u))
                     .on_document_title_changed(move|v,title|send(v.app_handle(),id,json!({"title":title.chars().take(256).collect::<String>()})));
+                let b=if private{b}else{b.initialization_script(include_str!("login-fields.js"))};
                 w.add_child(b,PhysicalPosition::new(-5,-5),PhysicalSize::new(1,1))?
             };
             let h=app.clone();
@@ -268,6 +270,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let target=if id==0{None}else{Some(view()?)};
             let old=state(&w,|s|std::mem::replace(&mut s.active,id));
             if old!=id&&old!=0{
+                login_picker::hide(panel.label());
                 native::answer(old,0,false)?;
                 if let Some(v)=app.get_webview(&format!("site{old}")).filter(|v|v.window()==w){v.hide()?}
             }
@@ -282,6 +285,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             layout(&w,w.inner_size()?)?;
         }
         "overlay"=>{
+            login_picker::hide(panel.label());
             if let Some(v)=app.get_webview(&format!("site{}",state(&w,|s|s.active))){v.hide()?}
             panel.set_focus()?
         }
@@ -292,17 +296,27 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             if let Ok(v)=view(){v.close()?}
         }
         "permission"=>native::answer(id,value["token"].as_u64().ok_or("Запрос истёк")?,value["allow"]==true)?,
-        "fillLogin"|"probeLogin" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
+        "hideLogins"=>login_picker::hide(panel.label()),
+        "fillLogin"|"probeLogin"|"showLogins" if !private&&id!=0&&id==state(&w,|s|s.active)=>{
             let target=view()?;
             let origin=target.url()?;
             if origin.scheme()!="https"||!data::allowed(&origin)||value["origin"]!=origin.origin().ascii_serialization(){
                 return Err("Для заполнения откройте исходный сайт по HTTPS".into())
             }
+            if action=="showLogins"{
+                if let Err(e)=login_picker::show(&panel,&target,id,&value){
+                    login_picker::hide(panel.label());
+                    return Err(e)
+                }
+                return Ok(Value::Null)
+            }
             let script=format!("({})({})",include_str!("fill-login.js"),value);
             if action=="probeLogin"{
-                target.eval_with_callback(script,move|result|{
-                    let stage=serde_json::from_str::<u8>(&result).unwrap_or_default();
-                    let _=deliver(&panel,id,&json!({"loginStage":stage,"origin":value["origin"]}));
+                target.eval_with_callback(format!("[window.gobroPicker,{script}]"),move|result|{
+                    let result=serde_json::from_str::<Value>(&result).unwrap_or_default();
+                    let form=&result[1];
+                    if result[0]==true&&form["rect"].is_array(){login_picker::key(&label,13,true);}
+                    let _=deliver(&panel,id,&json!({"loginForm":form,"origin":value["origin"],"revision":value["revision"]}));
                 })?;
             }else{target.eval(script)?}
         }
@@ -410,21 +424,6 @@ async fn menu_preview(webview:Webview,id:u32)->std::result::Result<tauri::ipc::R
     }).map_err(|e|e.to_string())?;
     rx.recv_timeout(std::time::Duration::from_millis(350)).map(tauri::ipc::Response::new).map_err(|_|"Нет кадра".into())
 }
-fn completions(query:&str)->Result<Value>{
-    if !(2..=100).contains(&query.chars().count())||!query.chars().all(|c|c.is_alphabetic()||c==' '||c=='-'){
-        return Ok(json!([]))
-    }
-    let mut url=url::Url::parse("https://suggestqueries.google.com/complete/search?client=firefox&hl=ru&ie=utf-8&oe=utf-8")?;
-    url.query_pairs_mut().append_pair("q",query);
-    let agent:ureq::Agent=ureq::Agent::config_builder().https_only(true).max_redirects(0)
-        .timeout_global(Some(std::time::Duration::from_secs(3))).build().into();
-    let bytes=agent.get(url.as_str()).call()?.body_mut().with_config().limit(65536).read_to_vec()?;
-    let data:Value=serde_json::from_slice(&bytes)?;
-    let rows=data[1].as_array().into_iter().flatten().filter_map(Value::as_str)
-        .filter(|s|s.len()<400&&s.chars().all(|c|c.is_alphanumeric()||" -".contains(c)))
-        .take(5).collect::<Vec<_>>();
-    Ok(json!(rows))
-}
 fn confirm_export(webview:&Webview)->Result<()>{
     use windows::Security::Credentials::UI::{UserConsentVerifier as Hello,UserConsentVerifierAvailability as Status,UserConsentVerificationResult};
     use windows::Win32::System::WinRT::{IUserConsentVerifierInterop,RoInitialize,RoUninitialize,RO_INIT_MULTITHREADED};
@@ -447,11 +446,6 @@ fn confirm_export(webview:&Webview)->Result<()>{
 }
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
-    if action=="complete"{
-        if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
-        return tauri::async_runtime::spawn_blocking(move||completions(value.as_str().unwrap_or("")).unwrap_or(json!([])))
-            .await.map_err(|_|"Ошибка подсказок".to_owned())
-    }
     if matches!(action.as_str(),"checkUpdate"|"downloadUpdate"|"installUpdate"){
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(move||{
@@ -526,6 +520,7 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
             }
         }
         tauri::WindowEvent::Destroyed=>{
+            login_picker::hide(&panel_name(&win));
             vault::lock(&panel_name(&win));
             WINDOWS.with_borrow_mut(|m|{m.remove(win.label());});
             // A pending transfer or preloaded panel must never keep the profile locked.

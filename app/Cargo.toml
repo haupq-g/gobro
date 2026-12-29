@@ -1,6 +1,6 @@
 [package]
 name = "gobro"
-version = "0.1.36"
+version = "0.1.37"
 edition = "2024"
 publish = false
 
@@ -13,7 +13,7 @@ base64 = "0.23"
 url = "2"
 webview2-com = "0.39.1"
 windows-future = "0.3.2"
-windows = { version = "0.62.2", features = ["Security_Credentials_UI","Win32_System_WinRT","Win32_UI_Input_KeyboardAndMouse","Win32_System_Com","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Storage_FileSystem","Win32_Security_Cryptography"] }
+windows = { version = "0.62.2", features = ["Security_Credentials_UI","Win32_System_WinRT","Win32_UI_Input_KeyboardAndMouse","Win32_System_Com","Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Graphics_Gdi","Win32_Storage_FileSystem","Win32_Security_Cryptography"] }
 aes-gcm = { version = "0.10", features = ["zeroize"] }
 argon2 = { version = "0.5", features = ["zeroize"] }
 zeroize = { version = "1", features = ["derive"] }

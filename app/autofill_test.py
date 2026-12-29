@@ -1,5 +1,13 @@
-import stage6 as s,time,sys
+import stage6 as s,time,sys,ctypes
 from check import js,wait
+from ctypes import wintypes as wt
+def picker():
+ wait("!!pickerRect")
+ time.sleep(.15)
+ hwnd=s.c.u.FindWindowExW(s.c.hwnd,0,'ListBox',None)
+ assert hwnd and s.c.u.IsWindowVisible(hwnd),js("[pickerRect,$('message').textContent]")
+ return hwnd
+
 def autofill():
  s.boot()
  s.goto('https://example.org/')
@@ -12,7 +20,6 @@ def autofill():
  s.click('lockVault')
  wait("!sheet.open")
  time.sleep(2)
- print(js("[loginPage,loginStage,accounts.hidden,$('problem').textContent]"),flush=True)
  wait("document.querySelector('[type=password]').value==='synthetic'&&document.querySelector('input').value==='demo'",'site1')
  js("document.querySelector('input').value='manual';true",'site1')
  time.sleep(1)
@@ -31,15 +38,88 @@ def autofill():
  wait("vaultItems.length===2")
  s.click('lockVault')
  wait("!sheet.open&&!accounts.hidden&&accounts.options.length===3")
+ s.c.front()
+ s.site("""document.body.innerHTML='<form><input autocomplete=username><input type=password></form>';document.querySelector('form').onsubmit=e=>{window.sent=true;e.preventDefault()};document.querySelector('input').focus();true""")
+ hwnd=picker()
+ user32=s.c.u
+ buf=ctypes.create_unicode_buffer(256)
+ user32.SendMessageW(hwnd,0x189,1,buf) # LB_GETTEXT
+ assert 'second' in buf.value and '••••' in buf.value and 'second-test' not in buf.value,buf.value
+ assert s.site("!document.body.innerText.includes('second')&&!document.querySelector('input').value")
+ s.c.key(40)
+ assert user32.SendMessageW(hwnd,0x188,0,0)==1 # LB_GETCURSEL
+ s.c.key(38)
+ assert user32.SendMessageW(hwnd,0x188,0,0)==0
+ s.c.key(27)
+ wait("!pickerRect")
+ assert not user32.IsWindow(hwnd)
+ s.site("document.querySelector('[type=password]').focus();true")
+ hwnd=picker()
+ s.c.key(40)
+ s.c.key(13)
+ wait("document.querySelector('[type=password]').value==='second-test'&&!window.sent",'site1')
+ s.site("document.querySelector('input').focus();true")
+ hwnd=picker()
+ rect=wt.RECT()
+ user32.GetWindowRect(hwnd,ctypes.byref(rect))
+ anchor=wt.POINT(rect.left,rect.top)
+ user32.ScreenToClient(s.c.hwnd,ctypes.byref(anchor))
+ left,_,bottom=js("pickerRect.split(',').map(Number)")
+ scale=js("devicePixelRatio")
+ assert abs(anchor.x-left)<10*scale and abs(anchor.y-bottom-92*scale)<3,(anchor.x,anchor.y,left,bottom,scale)
+ point=wt.POINT(rect.left+24,rect.top+16)
+ user32.ScreenToClient(s.c.hwnd,ctypes.byref(point))
+ s.c.click(point.x,point.y)
+ wait("document.querySelector('[type=password]').value==='synthetic'&&!window.sent",'site1')
+ print('PASS native list, arrows, Escape, Enter and click')
+ s.site("document.body.innerHTML='<input type=password>';true")
+ wait("loginStage===2")
  js("accounts.selectedIndex=2;accounts.onchange();true")
  wait("document.querySelector('input').value==='second-test'",'site1')
- js("document.body.innerHTML='<input autocomplete=username>';true",'site1')
+ js("document.body.innerHTML='<input id=identifierId type=email name=identifier autocomplete=username>';document.querySelector('input').focus();true",'site1')
  wait("loginStage===1")
- js("accounts.selectedIndex=2;accounts.onchange();true")
+ picker()
+ s.c.key(40)
+ s.c.key(13)
  wait("document.querySelector('input').value==='second'",'site1')
- js("document.body.innerHTML='<input type=password>';true",'site1')
+ s.site("window.firstStep=true;location.reload();true")
+ wait("!window.firstStep&&document.readyState==='complete'",'site1')
+ wait("!active.busy&&pendingLogin.has(active)")
+ js("document.body.innerHTML='<input type=password name=Passwd autocomplete=current-password>';document.querySelector('input').focus();true",'site1')
  wait("document.querySelector('input').value==='second-test'",'site1')
+ assert user32.SendMessageW(picker(),0x188,0,0)==1
  print('PASS picker and second step')
+ for html in ['<form id=signup><input autocomplete=username><input type=password></form>',
+              '<form><input type=password autocomplete=new-password></form>',
+              '<form action="https://example.org:8443"><input type=password></form>',
+              '<form action="https://example.org.evil.test"><input type=password></form>',
+              '<form><input type=password><input type=password></form>',
+              '<iframe srcdoc="<input type=password>"></iframe>']:
+  s.site(f"document.body.innerHTML='{html}';document.querySelector('input')?.focus();true")
+  time.sleep(.5)
+  assert js("!loginStage&&accounts.hidden&&!pickerRect"),html
+ s.site("document.body.innerHTML='<input autocomplete=username>';document.querySelector('input').focus();true")
+ picker()
+ s.c.key(13)
+ wait("pendingLogin.has(active)")
+ s.click('saveSiteLogin')
+ wait("vaultItems.length===2")
+ s.click('deleteAllLogins')
+ wait("$('clearPasswords').open")
+ s.click('confirmClear')
+ wait("!vaultItems.length&&!pickerRect&&accounts.hidden&&!pendingLogin.has(active)&&!loginOrigins.size")
+ s.click('lockVault')
+ wait("!sheet.open")
+ s.site("document.body.innerHTML='<input type=password>';document.querySelector('input').focus();true")
+ time.sleep(.7)
+ assert s.site("document.querySelector('input').value===''")
+ assert not user32.FindWindowExW(s.c.hwnd,0,'ListBox',None)
+ print('PASS excluded forms, frames, other origins and clearing pending login')
+ s.close()
+ s.boot(private=True)
+ js("call('vaultMatches',0,{origin:'https://example.org'}).catch(()=>window.denied=true);true")
+ wait("window.denied&&accounts.hidden&&!loginOrigins.size")
+ print('PASS private profile')
  s.close()
  time.sleep(3)
 s.autofill=autofill

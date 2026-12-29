@@ -221,6 +221,12 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
                 if action=="vaultShow"{return Ok(json!(entries[index].password))}
                 entries.remove(index);
             }
+            "vaultDeleteAll"=>{
+                if value["confirmed"]!=true||entries.is_empty()||value["count"]!=entries.len(){
+                    return Err("Проверьте список паролей и подтвердите удаление заново".into())
+                }
+                entries.clear();
+            }
             "vaultImport"=>{
                 let path=downloads::local_path(value.as_str().ok_or("Выберите CSV")?)?;
                 if path.extension().is_none_or(|ext|!ext.eq_ignore_ascii_case("csv"))||!path.is_file(){
@@ -288,6 +294,25 @@ mod tests{
         lock("test");
         assert_eq!(open(Value::Null).unwrap()["items"][0]["url"],decoded[0].url);
         assert_eq!(command(&dir,"test","vaultShow",json!({"url":decoded[0].url,"username":decoded[0].username})).unwrap(),decoded[0].password);
+        for origin in ["https://example.org.evil.test","https://example.org:8443","http://example.org"]{
+            let item=json!({"origin":origin,"url":decoded[0].url,"username":decoded[0].username});
+            assert_eq!(command(&dir,"test","vaultMatches",item.clone()).unwrap(),json!([]));
+            assert!(command(&dir,"test","vaultFill",item).is_err());
+        }
+        let clear=|v|command(&dir,"test","vaultDeleteAll",v);
+        let confirm=json!({"confirmed":true,"count":1});
+        let before=fs::read(&legacy).unwrap();
+        assert!(clear(json!({"count":1})).is_err());
+        assert!(clear(json!({"count":2,"confirmed":true})).is_err());
+        assert!(command(&dir,"other","vaultDeleteAll",confirm.clone()).is_err());
+        // Deny replacement while still allowing reads.
+        use std::os::windows::fs::OpenOptionsExt;
+        let guard=fs::OpenOptions::new().read(true).share_mode(1).open(&legacy).unwrap();
+        assert!(clear(confirm.clone()).is_err());
+        drop(guard);
+        assert_eq!(fs::read(&legacy).unwrap(),before);
+        assert_eq!(clear(confirm).unwrap()["items"],json!([]));
+        assert_eq!(open(Value::Null).unwrap()["items"],json!([]));
         lock("test");
         fs::remove_dir_all(dir).unwrap();
     }

@@ -452,6 +452,7 @@ window.addEventListener('resize',()=>{
   if(sheet.open&&sheet.dataset.anchor)positionPopup(sheet.dataset.anchor)
 })
 async function dialog(id,title){
+  hideLogins()
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
   await call('overlay')
@@ -540,6 +541,7 @@ async function key(k){
   if(k==='private')return call('newPrivate')
   if(privateMode&&['history','bookmark'].includes(k))return say('В приватном окне библиотека отключена')
   if(k==='escape'){
+    if($('clearPasswords').open)return $('clearPasswords').close()
     if($('arcade').open)return $('arcade').close()
     if(engineMenu.matches(':popover-open'))return engineMenu.hidePopover()
     if(sheet.open)return dismiss()
@@ -629,7 +631,8 @@ window.receive=(id,event)=>run(async()=>{
     if(tabs.length>1)call('prepare').catch(say)
     return
   }
-  if('loginStage'in event)return offerLogin(id,event)
+  if('loginForm'in event)return offerLogin(id,event)
+  if('loginPick'in event)return pickLogin(id,event)
   if(event.job)return updateJob(event)
   if(event.download||event.downloadRejected){
     const tab=tabs.find(t=>t.id===id)
@@ -692,6 +695,7 @@ window.receive=(id,event)=>run(async()=>{
   }
   if('video'in event&&t===active)await fullscreen(full,event.video)
   if(event.start){
+    if(pendingLogin.has(t)&&pendingLogin.get(t).origin!==new URL(event.start).origin)pendingLogin.delete(t)
     if(t===active)resetLoginOffer()
     if(music===t){music=null;t.playing=false}
     t.filtered=0
@@ -1143,7 +1147,7 @@ const motion=matchMedia('(prefers-reduced-motion: reduce)'), contrast=matchMedia
 const clip=document.createElement('video')
 let hasVideoFrame=false
 clip.loop=clip.muted=clip.playsInline=true
-let currentHero, frame, shadeTimer, animateShade=false
+let currentHero, frame, shadeTimer, animateShade=false, personal,portraitRevision=0
 const neutralTone='rgb(17,18,22)'
 let backdrop=neutralTone, palette=[]
 function tintPortrait(source){
@@ -1195,6 +1199,14 @@ function resizePortrait(){
   const width=canvas.clientWidth||strip.clientWidth
   if(!width)return
   const height=canvas.clientHeight||Math.max(1,innerHeight-88)
+  if(personal){
+    canvas.width=width
+    canvas.height=height
+    strip.width=strip.clientWidth||width
+    strip.height=strip.clientHeight||1
+    drawPortrait()
+    return
+  }
   const block=landscapes.has(currentHero)?Math.max(2,height/150):Math.max(4,Math.round(height/80))
   const w=shade.width=mosaic.canvas.width=Math.max(3,Math.round(width/block))
   const h=shade.height=mosaic.canvas.height=Math.round(height/block)
@@ -1377,6 +1389,7 @@ function landscape(id,target=scenery,t=animateShade?performance.now()/1000:0){
 }
 
 function drawPortrait(){
+  if(personal)return drawPersonal()
   // During a loop seek keep the last rendered frame instead of flashing the poster.
   if(currentHero&&!landscapes.has(currentHero)&&(!hasVideoFrame||clip.seeking||clip.readyState<2))return
   const source=landscapes.has(currentHero)?landscape(currentHero):clip.readyState>=2?clip:landscape('@dawn')
@@ -1402,9 +1415,21 @@ function nextFrame(){
   if(!clip.paused)frame=clip.requestVideoFrameCallback(nextFrame)
 }
 function syncPortrait(){
+  syncWeather()
   clearInterval(shadeTimer)
   const visible=!$('home').hidden&&$('home').classList.contains('land')&&!document.hidden&&!contrast.matches
   animateShade=visible&&!motion.matches
+  if(personal){
+    const video=personal.media
+    if(video.tagName==='VIDEO'){
+      if(!animateShade)video.pause()
+      else{
+        video.play().catch(()=>drawPortrait())
+        shadeTimer=setInterval(drawPortrait,1000/30)
+      }
+    }
+    return
+  }
   if(!animateShade){
     clip.pause()
     if(frame)clip.cancelVideoFrameCallback(frame)
@@ -1441,7 +1466,7 @@ const heroPath=id=>(window.gobroCall?'https://gobro.invalid':'')+'/portraits/'+i
 const portraitCache=()=>caches.open('gobro-portraits-v1')
 function chosenHero(){
   const id=localStorage.getItem('portrait')
-  return id&&(landscapes.has(id)||/^[a-z0-9_]{1,80}$/.test(id))?id:'@dawn'
+  return id&&(landscapes.has(id)||/^[a-z0-9_]{1,80}$/.test(id)||/^local-[a-f0-9-]{36}$/.test(id))?id:'@dawn'
 }
 async function localVideo(hero){
   if(window.gobroCall)return new Blob([Uint8Array.fromBase64(await call('portrait',0,hero))],{type:'video/webm'})
@@ -1462,17 +1487,40 @@ function fadePortrait(){
     old.animate([{opacity:1},{opacity:0}],{duration:320,easing:'ease-out'}).finished.then(()=>old.remove())
   }
 }
-async function loadPortrait(){
+async function loadPortrait(prepared){
   if(settings.hidden.includes('background'))return
+  const revision=++portraitRevision
   const hero=chosenHero()
   if(currentHero===hero)return
-  if(landscapes.has(hero))fadePortrait()
+  if(hero.startsWith('local-')&&!prepared){
+    try{
+      prepared=await decodeBackground(await backgroundStore('get',hero))
+      if(revision!==portraitRevision)return releaseBackground(prepared)
+    }catch(error){
+      if(revision!==portraitRevision)return
+      localStorage.setItem('portrait',currentHero||'@dawn')
+      if(!currentHero)await loadPortrait()
+      say(String(error))
+      return
+    }
+  }
+  if(landscapes.has(hero)||prepared)fadePortrait()
+  if(personal)releaseBackground(personal)
+  personal=prepared
+  canvas.classList.toggle('personal',!!personal)
   currentHero=hero
   hasVideoFrame=false
   clip.pause()
   if(clip.src)URL.revokeObjectURL(clip.src)
   clip.removeAttribute('src')
   clip.load()
+  if(personal){
+    tintPortrait(personal.media)
+    resizePortrait()
+    syncPortrait()
+    return
+  }
+  resizePortrait()
   syncPortrait()
   if(landscapes.has(hero)){tintPortrait(landscape(hero));return}
   try{
@@ -1708,6 +1756,8 @@ function markSelection(){
 }
 function showGallery(heroes,reset=true){
   stopGallery()
+  $('showMine').setAttribute('aria-pressed','false')
+  $('importBackground').hidden=$('cropControls').hidden=true
   $('showScenes').setAttribute('aria-pressed',String(!heroes))
   $('showHeroes').setAttribute('aria-pressed',String(heroes))
   const search=$('heroSearch')
@@ -1771,21 +1821,22 @@ $('heroSearch').oninput=()=>showGallery(true,false)
 $('heroSearch').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
 function updateHero(){
   $('heroSettings').hidden=!showBackground.checked
-  if(showBackground.checked)showGallery(!landscapes.has(chosenHero()))
+  if(showBackground.checked&&chosenHero().startsWith('local-'))run(showMyBackgrounds)
+  else if(showBackground.checked)showGallery(!landscapes.has(chosenHero()))
   else stopGallery()
 }
-const hints=$('hints'),webHints=$('webHints')
-hints.onchange=webHints.onchange=()=>{
+const hints=$('hints')
+hints.onchange=()=>{
   localStorage.setItem('hints',hints.checked?'on':'off')
-  webHints.disabled=!hints.checked
-  if(!hints.checked)webHints.checked=false
-  localStorage.setItem('webHints',webHints.checked?'on':'off')
   closeHints()
 }
+window.addEventListener('storage',e=>{
+  if(e.key!=='hints')return
+  hints.checked=e.newValue!=='off'
+  if(!hints.checked)closeHints()
+})
 async function appearance(){
   hints.checked=localStorage.getItem('hints')!=='off'
-  webHints.disabled=!hints.checked
-  webHints.checked=hints.checked&&localStorage.getItem('webHints')==='on'
   for(const input of $('appearance').querySelectorAll('input[value]'))input.checked=!settings.hidden.includes(input.value)
   $('darkRight').checked=$('home').hasAttribute('data-dark-right')
   $('homeGlow').checked=!$('home').hasAttribute('data-flat')
@@ -1811,7 +1862,7 @@ function applyHomeColors(){
   applyBackground()
 }
 function homeOptions(){
-  return {frequent:false,hidden:[...$('appearance').querySelectorAll('input[value]:not(:checked)')].map(el=>el.value)}
+  return {frequent:false,hidden:[...$('appearance').querySelectorAll('input[type=checkbox][value]:not(:checked)')].map(el=>el.value)}
 }
 $('darkRight').onchange=$('homeGlow').onchange=applyHomeColors
 for(const input of $('appearance').querySelectorAll('input[value]')){
@@ -1842,6 +1893,8 @@ $('preset').onchange=preview
 $('pattern').oninput=preview
 submit('provider',()=>save({search:template()}))
 async function loadHome(){
+  localStorage.removeItem('webHints')
+  changeWeather(privateMode?'':localStorage.getItem('weather'))
   if(privateMode)quick.value='Brave'
   else{
     applyBackground()
@@ -1852,10 +1905,11 @@ async function loadHome(){
   }
   try{settings=await call('load')}catch{say('Не удалось прочитать настройки. Исходный файл сохранён.')}
   paint()
+  await loadLoginHints()
   clock()
   setInterval(clock,1000)
 }
-run(async()=>{
+window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   for(const el of document.querySelectorAll('button[title]'))el.setAttribute('aria-label',el.title)
   $('menu').setAttribute('aria-label','Меню')
   for(const name of ['plus','back','menu'])icon($(name),name)
@@ -1896,13 +1950,12 @@ run(async()=>{
     updateResult((resume.rollback?'Откат к Gobro ':'Обновлено до Gobro ')+resume.version)
   }
   if(!privateMode){
-    loadLoginHints()
     setTimeout(checkUpdate,3000)
     setInterval(checkUpdate,75000)
     window.addEventListener('focus',checkUpdate)
     window.addEventListener('online',checkUpdate)
   }
-})
+}))
 
 const banner=$('updateBanner'),getUpdate=$('updateGet'),later=$('updateLater'),meter=$('updateMeter')
 let dismissedVersion,checkingUpdate=false,lastCheck=0
@@ -1979,9 +2032,15 @@ async function checkUpdate(){
   if(release&&release.version!==dismissedVersion)offerUpdate(release)
 }
 
-let section, items=[], editingItem, removing, suggestion=0
-let hintTimer
-const commonSearches='погода сегодня|погода завтра|погода на неделю|погода в москве|переводчик|переводчик с английского|курс доллара|курс евро|карта мира|карты онлайн|калькулятор|календарь|новости сегодня|новости спорта|как дела|как сделать скриншот|как скачать видео|как обновить браузер|как установить игру|привет мир|музыка онлайн|фильмы онлайн|яндекс карты|яндекс музыка|ютуб|вконтакте|госуслуги|почта россии|google translate|google maps|youtube|youtube music|github|steam|steam community|discord|twitch|minecraft|dota 2|gobro github'.split('|')
+let section, items=[], editingItem, removing
+const commonSearches=`погода|погода сегодня|погода завтра|погода на неделю|погода на выходных|погода на месяц|погода в москве|погода в санкт-петербурге
+переводчик|переводчик с английского|переводчик по фото|перевод текста|перевод с русского на английский|поиск по картинке|поиск музыки
+курс доллара|курс евро|курс валют сегодня|конвертер валют|карта мира|карты онлайн|калькулятор|календарь|календарь праздников
+новости сегодня|новости спорта|новости игр|новости технологий|как дела|как сделать скриншот|как скачать видео|как обновить браузер|как установить игру|как узнать свой ip|как очистить кеш|как поменять язык|как приготовить блины
+привет мир|музыка онлайн|музыка для работы|музыка без слов|фильмы онлайн|фильмы 2026|фильмы на вечер|фильмы про космос|сериалы 2026|расписание поездов|расписание электричек|точное время|тест скорости интернета
+яндекс карты|яндекс музыка|яндекс переводчик|ютуб|ютуб музыка|ютуб видео|вконтакте|госуслуги|почта россии|картинки на рабочий стол|обои на телефон|обои на рабочий стол
+google translate|google maps|google docs|google drive|google meet|youtube|youtube music|youtube shorts|youtube studio|youtube kids|youtube video|github|github desktop|github copilot|steam|steam community|steam support|discord|discord download|twitch|twitch drops|minecraft|minecraft mods|dota 2|dota 2 heroes|gobro github
+weather today|weather tomorrow|weather forecast|translate to english|time now|speed test|music online|windows 11|windows update|chatgpt|chatgpt desktop|python download|python tutorial`.split(/[|\n]/)
 const hintList=$('suggestions')
 let hintHeight=0,selectedHint=-1
 function reserveHints(height){
@@ -1990,8 +2049,7 @@ function reserveHints(height){
   if(!window.gobroCall)call('hintHeight',height).catch(()=>{})
 }
 function closeHints(){
-  ++suggestion
-  clearTimeout(hintTimer)
+  $('navigation').style.removeProperty('--hint-space')
   hintList.replaceChildren()
   selectedHint=-1
   for(const field of [address,$('query')]){
@@ -2004,16 +2062,19 @@ function positionHints(){
   if(!hintList.childElementCount)return reserveHints(0)
   const field=omnibox(),bar=field===address
   const r=$(bar?'bar':'field').getBoundingClientRect()
-  const top=Math.round(r.bottom)+5
-  hintList.style.cssText='left:'+r.left+'px;top:'+top+'px;width:'+r.width+'px;max-height:'+Math.min(342,innerHeight-top-12)+'px'
+  const space=bar?innerHeight-100:r.top-8
+  hintList.style.cssText='left:'+r.left+'px;width:'+r.width+'px;max-height:'+Math.max(0,space)+'px'
+  const height=hintList.offsetHeight
+  if(bar)$('navigation').style.setProperty('--hint-space',height+'px')
+  hintList.style.top=(bar?$('bar').getBoundingClientRect().top:r.top)-height-4+'px'
   field.setAttribute('aria-expanded','true')
-  reserveHints(bar&&active.url?Math.ceil(top+hintList.offsetHeight-88+5):0)
+  reserveHints(bar&&active.url?height:0)
 }
 function chooseHint(row){
   const field=omnibox()
   field.value=row.value
   closeHints()
-  field.form.requestSubmit()
+  run(()=>navigate(row.value,field===address?undefined:quick.value))
 }
 for(const field of [address,$('query')]){
   field.addEventListener('blur',closeHints)
@@ -2036,59 +2097,39 @@ for(const field of [address,$('query')]){
   })
 }
 window.addEventListener('resize',positionHints)
+$('navigation').addEventListener('animationend',positionHints)
+$('home').addEventListener('scroll',positionHints)
 window.addEventListener('blur',closeHints)
 hintList.onmousedown=e=>e.preventDefault()
-async function suggest(){
-  clearTimeout(hintTimer)
-  const rev=++suggestion,raw=omnibox().value.trim(),query=correctLayout(raw)
-  const list=$('suggestions')
-  list.replaceChildren()
-  selectedHint=-1
-  omnibox().removeAttribute('aria-activedescendant')
-  omnibox().setAttribute('aria-expanded','false')
-  if(privateMode||!query||localStorage.getItem('hints')==='off')return closeHints()
-  requestAnimationFrame(positionHints)
-  const valid=()=>rev===suggestion&&raw===omnibox().value.trim()
-  const seen=new Set([raw])
-  function add(value,label=''){
-    if(seen.has(value)||list.children.length>=9)return
-    seen.add(value)
+function suggest(){
+  const field=omnibox(),raw=field.value.trim(),query=correctLayout(raw)
+  if(privateMode||!raw||localStorage.getItem('hints')==='off'||!/^[-\p{L}\d ]+$/u.test(query))return closeHints()
+  const prefix=query.toLowerCase(),seen=new Set([raw.toLowerCase()])
+  const rows=[]
+  for(const value of [query,...commonSearches]){
+    const key=value.toLowerCase()
+    if(!key.startsWith(prefix)||seen.has(key))continue
+    seen.add(key)
     const row=document.createElement('button')
     row.type='button'
     row.tabIndex=-1
-    row.id='hint-'+list.children.length
+    row.id='hint-'+rows.length
     row.setAttribute('role','option')
     row.value=value
-    row.title=label||value
-    row.dataset.kind=label==='Русская раскладка'?'layout':/^https?:/.test(value)?'history':'search'
+    row.dataset.kind=value===query?'layout':'search'
     const text=document.createElement('span')
     text.textContent=value
     row.append(text)
-    if(label){
-      const detail=document.createElement('small')
-      detail.textContent=label
-      row.append(detail)
-    }
     row.onclick=()=>chooseHint(row)
-    list.append(row)
-    positionHints()
+    rows.push(row)
+    if(rows.length===5)break
   }
-  add(query,'Русская раскладка')
-  const prefix=query.toLowerCase()
-  for(const item of commonSearches)if(item.startsWith(prefix)&&list.children.length<4)add(item)
-  if(localStorage.getItem('webHints')==='on'&&query.length>=2){
-    hintTimer=setTimeout(async()=>{
-      if(!valid())return
-      const rows=await call('complete',0,query).catch(()=>[])
-      if(valid())for(const item of rows)add(item)
-    },300)
-  }
-  const rows=await call('history',0,{query}).catch(()=>[])
-  if(!valid())return
-  for(const row of rows){
-    if(list.children.length>=6)break
-    add(row.url,row.title)
-  }
+  if(!rows.length)return closeHints()
+  selectedHint=-1
+  field.removeAttribute('aria-activedescendant')
+  hintList.replaceChildren(...rows)
+  hintList.scrollTop=0
+  positionHints()
 }
 const names={book:'Закладки',history:'История',read:'Список чтения',folder:'Папка'}
 click('visits',()=>library('history'))

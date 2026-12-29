@@ -80,7 +80,7 @@ button svg,.tab i svg,#field svg{display:block;width:18px;height:18px;flex-shrin
 .tab i.busy{border-color:var(--accent) transparent var(--accent) var(--accent);animation:rotate .8s linear infinite}
 @keyframes rotate{to{transform:rotate(360deg)}}
 .tab button+button{font-size:16px;min-width:20px;padding:0;margin-right:7px;height:20px}
-.nav{padding:6px 10px 8px;height:48px}
+.nav{padding:calc(6px + var(--hint-space,0px)) 10px 8px;height:calc(48px + var(--hint-space,0px))}
 .nav button,#plus,#field button{font-size:20px;padding:0 5px}
 #menu,#info{font-size:17px}
 #bar,#field{--fill:var(--input);position:relative;isolation:isolate;flex:1;height:34px;padding:0 6px;margin:0 6px}
@@ -121,6 +121,7 @@ body:has(#home[data-dark-right]) .tab.active::before{background:#282a2edf}
 #home[data-dark-right]{background-color:var(--dark-right)}
 #portrait,.portraitFade{display:none;position:absolute;inset:0 auto 0 0;width:48%;height:100%;image-rendering:pixelated;pointer-events:none}
 main.land #portrait,main.land .portraitFade{display:block}
+#portrait.personal{image-rendering:auto;mask-image:linear-gradient(to right,#000 69%,transparent)}
 #clock{text-align:center;margin-bottom:clamp(12px,2.6vh,28px)}
 #wordmark{flex:none;color:color-mix(in srgb,var(--focus) 82%,var(--well));font-size:0;background:currentColor;
   width:158px;height:49px;mask:url(gobro.svg) center/contain no-repeat;margin-bottom:-6px}
@@ -242,14 +243,25 @@ label input[type=checkbox]{margin-right:12px;accent-color:var(--focus)}
 dialog input:not([type=checkbox]),select{display:block;background:var(--input);width:100%;padding:10px;margin-top:6px;border-radius:2px}
 dialog form button,#details button,#permission button,#retry{background:var(--raised)}
 #heroSettings{margin:12px 0 14px}
+#weatherLayer{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:2}
+.weatherRow,#cropControls label{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px;margin:8px 0}
+#weather,#cropControls input{width:56%;margin:0;border-radius:6px;padding:8px;accent-color:var(--focus)}
+#importBackground{margin-top:12px;gap:8px}
+#importBackground button{flex:1}
+#importBackground button,#removeBackground{height:auto;min-height:36px;border-radius:6px;font-size:13px}
+#removeBackground{color:#ffb6a9}
+#gallery img{display:block;width:100%;aspect-ratio:1.26;object-fit:cover}
+#heroSettings:has(#importBackground:not([hidden])) #gallery{height:clamp(112px,calc(100dvh - 602px),256px)}
+#heroSettings:has(#importBackground:not([hidden])) #gallery:has(p:only-child){height:auto;min-height:60px}
+@media(max-width:440px){.sceneTabs span{display:none}.sceneTabs button{padding:0 4px;height:auto}}
 .sceneTabs{display:flex;padding:3px;gap:3px;background:var(--input);border-radius:9px}
 .sceneTabs button{flex:1;background:none;color:var(--secondary);border-radius:7px;min-height:34px;font-weight:650;font-size:13px}
 .sceneTabs button[aria-pressed=true]{background:var(--raised);color:var(--text);box-shadow:0 1px 5px #0004}
 .sceneTabs span{margin-left:5px;font-size:11px;color:var(--secondary);font-variant-numeric:tabular-nums}
 #heroSearch{margin:10px 0 0;height:36px;background:var(--input);color:var(--text);border-radius:7px;padding:8px 11px}
-#heroSearch:not([hidden])+#gallery{height:clamp(104px,calc(100dvh - 419px),384px)}
+#heroSearch:not([hidden])+#gallery{height:clamp(104px,calc(100dvh - 467px),384px)}
 #gallery{position:relative;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:max-content;gap:10px;
-  height:clamp(150px,calc(100dvh - 373px),430px);margin-top:11px;padding:3px 6px 3px 3px;
+  height:clamp(150px,calc(100dvh - 421px),430px);margin-top:11px;padding:3px 6px 3px 3px;
   align-content:start;scrollbar-width:thin;scrollbar-color:#717176 transparent;overflow:auto;overscroll-behavior:contain}
 #gallery p{grid-column:1/-1;color:var(--secondary);font-size:13px;line-height:1.55;padding:20px 10px;text-align:center}
 #gallery button{display:block;position:relative;overflow:hidden;padding:0;width:100%;height:auto;
@@ -264,6 +276,7 @@ dialog form button,#details button,#permission button,#retry{background:var(--ra
 #gallery button:focus-visible{outline:2px solid white;outline-offset:1px}
 #gallery button:hover:not(:disabled,:active){background:var(--raised)}
 .sceneOptions{display:grid;grid-template-columns:1fr 1fr;gap:1px 24px;font-size:13px;padding:9px 3px 0;border-top:1px solid var(--line)}
+.sceneOptions label:has(#hints){grid-column:1/-1}
 @media(max-width:440px){
   #gallery{grid-template-columns:repeat(2,minmax(0,1fr))}
   .sceneOptions{grid-template-columns:1fr}
@@ -538,6 +551,15 @@ svg.glyph{
 #tools #newLogin .row{margin-top:14px;justify-content:flex-end}
 #tools #saveLogin{min-width:132px}
 #tools #lockVault{margin-left:auto}
+#tools .vaultFooter{border-top:1px solid var(--line);padding-top:12px}
+#tools #deleteAllLogins{color:#ffb6a9;background:transparent}
+#tools #deleteAllLogins:hover:enabled{background:#ff71601a}
+#clearPasswords{width:min(408px,92vw);padding:20px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--text)}
+#clearPasswords::backdrop{background:#09070699}
+#clearTitle{font-size:18px}
+#clearPasswords .row{justify-content:flex-end;gap:8px;margin-top:20px}
+#tools #confirmClear{background:#ffb6a9;color:#391714}
+#tools #cancelClear:focus{outline:2px solid var(--focus);outline-offset:2px}
 #tools #logins{max-height:min(40vh,380px);padding-right:4px}
 #tools #logins .toolRow{border:0;border-radius:9px;background:var(--input);padding:11px 12px;margin:6px 0}
 #tools #logins .toolRow output{background:var(--surface);padding:8px 10px}
@@ -549,13 +571,11 @@ svg.glyph{
   box-shadow:inset 0 0 0 2px #242124,0 5px #100f12;overflow:auto;scrollbar-width:thin;scrollbar-color:#776553 #1a191b;
   clip-path:polygon(0 6px,6px 6px,6px 0,calc(100% - 6px) 0,calc(100% - 6px) 6px,100% 6px,100% calc(100% - 6px),calc(100% - 6px) calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,6px calc(100% - 6px),0 calc(100% - 6px))}
 #suggestions button{display:flex;width:100%;height:39px;align-items:center;gap:12px;padding:0 12px;border-radius:0;text-align:left;font:15px Consolas,monospace}
-#suggestions :is(span,small){overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#suggestions small{color:#c3b39f;font-size:12px;max-width:42%;margin-left:auto}
+#suggestions span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #suggestions button:is(:hover,[aria-selected=true]){background:#39312b;box-shadow:inset 3px 0 #f7c778;color:#ffdf9c}
 #suggestions button::before{content:'';flex:none;width:16px;height:16px;background:#dcb987;
  clip-path:polygon(25% 0,62.5% 0,62.5% 12.5%,75% 12.5%,75% 62.5%,87.5% 62.5%,87.5% 75%,100% 75%,100% 100%,75% 100%,75% 87.5%,62.5% 87.5%,62.5% 75%,12.5% 75%,12.5% 62.5%,0 62.5%,0 12.5%,12.5% 12.5%,12.5% 0,25% 0,25% 25%,25% 50%,50% 50%,50% 25%,25% 25%)}
 #suggestions [data-kind=layout]::before{background:#a6d9bb;clip-path:polygon(0 38%,38% 38%,38% 0,62% 0,62% 38%,100% 38%,100% 62%,62% 62%,62% 100%,38% 100%,38% 62%,0 62%)}
-#suggestions [data-kind=history]::before{background:#9fc3ec;clip-path:polygon(0 0,100% 0,100% 100%,75% 100%,75% 75%,25% 75%,25% 100%,0 100%)}
 @media(prefers-reduced-motion:no-preference){#suggestions:not(:empty){animation:tile-in .14s ease-out}}
 #saveSiteLogin.hasLogins{display:flex;align-items:center;gap:6px;padding:0 10px;background:#ffe4ab17;color:#ffe4ab;font:14px Consolas,monospace}
 #saveSiteLogin.hasLogins::after{content:"Пароли"}

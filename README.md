@@ -1,14 +1,22 @@
 # Gobro для Windows
 
-## [Скачать Gobro 0.1.36 для Windows x64](https://github.com/haupq-g/gobro/releases/download/v0.1.36/Gobro-Setup-0.1.36.exe)
+## [Скачать Gobro 0.1.37 для Windows x64](https://github.com/haupq-g/gobro/releases/download/v0.1.37/Gobro-Setup-0.1.37.exe)
 
-Запустите установщик или [скачайте ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.36/gobro-0.1.36-win64.zip), распакуйте его и откройте `gobro.exe`.
+Запустите установщик или [скачайте ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.37/gobro-0.1.37-win64.zip), распакуйте его и откройте `gobro.exe`.
 
-[Страница выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.36) · [Инструкция](app/ИНСТРУКЦИЯ.txt) · [Проверки и SHA-256](RELEASE.md) · [Все версии](https://github.com/haupq-g/gobro/releases)
+[Страница выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.37) · [Инструкция](app/ИНСТРУКЦИЯ.txt) · [Проверки и SHA-256](RELEASE.md) · [Все версии](https://github.com/haupq-g/gobro/releases)
 
 Браузер для Windows x64 на Rust, Tauri и Microsoft Edge WebView2. На новой вкладке можно выбрать портрет героя, настроить пиксельный фон и собрать инвентарь из своих ссылок.
 
 Предварительный выпуск. ZIP подписан Ed25519. Установщик и EXE без Authenticode. Полная приёмка ещё идёт. Не используйте сборку для чувствительных данных.
+
+## Что нового в 0.1.37
+
+В разделе «Мои фоны» можно выбрать фото или видео с компьютера и настроить кадр. В настройках погоды появились снег, дождь, падающие листья и звездопад.
+
+В версии для WebView2 список аккаунтов открывается рядом с полем входа. Для выбора используйте мышь или стрелки и Enter. Escape закрывает список. В менеджере можно удалить все пароли с подтверждением общего числа записей, включая скрытые фильтром.
+
+«Подсказки поиска» показывают над полем текстовые варианты из локального словаря. История и закладки исключены. При обновлении сохраняется выбор этой настройки. Прежняя настройка онлайн-подсказок удаляется. Google остаётся доступен как поисковая система.
 
 ## Что нового в 0.1.36
 
@@ -137,6 +145,7 @@ Gobro теперь скачивает установщики, ZIP, JAR и дру
 ```powershell
 Set-Location app
 cargo test --locked --target-dir ../probe/target
+cargo build --locked --target-dir ../probe/target
 $env:RUSTFLAGS = "--remap-path-prefix=$HOME=/build"
 cargo build --release --locked --target-dir ../probe/public
 New-Item -ItemType Directory -Force ../probe/target/package
@@ -153,6 +162,10 @@ Copy-Item ../probe/public/release/gobro.exe, ИНСТРУКЦИЯ.txt, ui/Manrop
 New-Item -ItemType Directory -Force gen
 ffmpeg -v error -y -f lavfi -i testsrc2=size=320x180:rate=15 -t 5 -c:v libvpx -deadline realtime gen/sample.webm
 python runtime_test.py --release
+python search_test.py
+python background_test.py
+python passwords_test.py
+python autofill_test.py
 python release_regression.py
 python release_menus.py
 python release_local.py
