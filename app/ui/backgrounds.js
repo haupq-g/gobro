@@ -48,7 +48,8 @@ async function decodeBackground(record){
 function drawPersonal(){
   const {media,width,height,crop}=personal
   if(media.tagName==='VIDEO'&&media.readyState<2)return
-  const w=canvas.width,h=canvas.height+strip.height
+  if(!shadow)return
+  const w=shade.width,h=shade.height+strip.height
   const scale=Math.max(w/width,h/height)*crop[0]/100
   const x=(w-width*scale)*crop[1]/100,y=(h-height*scale)*crop[2]/100
   for(const ctx of [pixels,tint]){
@@ -56,6 +57,8 @@ function drawPersonal(){
     ctx.fillRect(0,0,w,h)
     ctx.drawImage(media,x,y-(ctx===pixels?strip.height:0),width*scale,height*scale)
   }
+  drawShade()
+  drawMosaic()
 }
 const cropInputs=[$('cropScale'),$('cropX'),$('cropY')]
 function syncCrop(){

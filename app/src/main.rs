@@ -176,7 +176,6 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 return Ok(json!(true))
             }
         }
-        "portraits"=>return Ok(json!(data::portraits())),
         "private"=>return Ok(json!(private)),
         "newPrivate"=>{
             std::process::Command::new(std::env::current_exe()?).arg("--private").spawn()?;
@@ -446,6 +445,11 @@ fn confirm_export(webview:&Webview)->Result<()>{
 }
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
+    if action=="portraits"{
+        if !trusted(&webview){return Err("Нет доступа".into())}
+        return tauri::async_runtime::spawn_blocking(||json!(data::portraits()))
+            .await.map_err(|_|"Не удалось прочитать список героев".to_owned())
+    }
     if matches!(action.as_str(),"checkUpdate"|"downloadUpdate"|"installUpdate"){
         if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(move||{

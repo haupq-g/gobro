@@ -29,7 +29,7 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
           case 'startup':return {options:{mode:'new'}}
           case 'nextTab':return ++next
           case 'private':case 'maximized':return false
-          case 'portraits':return ['nevermore','nevermore','antimage_persona1','furion','skeleton_king','sylph','dark_willow','armadillo']
+          case 'portraits':window.scanned=true;await new Promise(r=>setTimeout(r,300));return ['nevermore','nevermore','antimage_persona1','furion','skeleton_king','sylph','dark_willow','armadillo']
           case 'history':window.readHistory=true;return [{title:'погода из истории',url:'https://example.org/'}]
           case 'frequent':return []
           default:return null
@@ -116,6 +116,8 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     for(const mode of ['snow','rain','leaves','stars']){
       await search.evaluate(mode=>changeWeather(mode),mode)
       await search.waitForFunction(()=>!sky.hidden&&flakes.length>0&&hintList.childElementCount>0)
+      assert(await search.evaluate(()=>flakes.every(p=>p.x>=innerWidth/2)&&
+        !air.getImageData(0,0,Math.floor(innerWidth/2),innerHeight).data.some(Boolean)))
       assert(await search.evaluate(mode=>{
         const edge=$('field').getBoundingClientRect()
         const p={x:edge.right+2,y:edge.top-10,vx:-120,vy:200,phase:0,rest:0}
@@ -269,7 +271,9 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     const width=async()=> (await page.locator('#wordmark').boundingBox()).width
     const initial=await width()
     await page.locator('#custom').click()
+    assert(!await page.evaluate(()=>window.scanned))
     await page.locator('#showHeroes').click()
+    await page.waitForFunction(()=>gallery.querySelectorAll('button').length===5)
     const portraits=()=>page.evaluate(()=>Array.from(document.querySelectorAll('#gallery button'),tile=>[tile.dataset.id,tile.textContent]))
     assert.equal((await portraits()).length,5)
     for(const [term,id,title] of [

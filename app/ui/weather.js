@@ -63,20 +63,24 @@ function drawWeather(now){
   const field=$('field'),edge=field.hidden?null:field.getBoundingClientRect()
   air.clearRect(0,0,innerWidth,innerHeight)
   air.save()
+  const left=Math.ceil(innerWidth/2)
+  air.beginPath()
+  air.rect(left,top,innerWidth-left,innerHeight)
+  air.clip()
   air.beginPath()
   air.rect(0,top,innerWidth,innerHeight)
   if(edge)air.rect(edge.left,edge.top,edge.width,edge.height)
   air.clip('evenodd')
-  const count=Math.ceil(density*Math.min(2,innerWidth*innerHeight/900000))
+  const count=Math.ceil(density*Math.min(2,(innerWidth-left)*innerHeight/900000))
   const initial=!flakes.length
   while(flakes.length<count){
-    const x=Math.random()*innerWidth
+    const x=left+Math.random()*(innerWidth-left)
     const limit=edge&&x>=edge.left&&x<=edge.right?edge.top:innerHeight
     flakes.push({x,y:initial?top+Math.random()*(limit-top):top-Math.random()*50,
       vx:mode==='stars'?-88:mode==='rain'?-24:4,vy:speed*(.7+Math.random()*.55),
       phase:Math.random()*6.28,rest:0,color:colors[Math.floor(Math.random()*colors.length)]})
   }
-  flakes=flakes.filter(p=>advanceParticle(p,dt,edge,mode))
+  flakes=flakes.filter(p=>advanceParticle(p,dt,edge,mode)&&p.x>=left)
   for(const p of flakes){
     const x=Math.round(p.x),y=Math.floor(p.y)
     air.fillStyle=p.color

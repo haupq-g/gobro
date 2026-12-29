@@ -121,7 +121,6 @@ body:has(#home[data-dark-right]) .tab.active::before{background:#282a2edf}
 #home[data-dark-right]{background-color:var(--dark-right)}
 #portrait,.portraitFade{display:none;position:absolute;inset:0 auto 0 0;width:48%;height:100%;image-rendering:pixelated;pointer-events:none}
 main.land #portrait,main.land .portraitFade{display:block}
-#portrait.personal{image-rendering:auto;mask-image:linear-gradient(to right,#000 69%,transparent)}
 #clock{text-align:center;margin-bottom:clamp(12px,2.6vh,28px)}
 #wordmark{flex:none;color:color-mix(in srgb,var(--focus) 82%,var(--well));font-size:0;background:currentColor;
   width:158px;height:49px;mask:url(gobro.svg) center/contain no-repeat;margin-bottom:-6px}

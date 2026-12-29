@@ -1,14 +1,18 @@
 # Gobro для Windows
 
-## [Скачать Gobro 0.1.37 для Windows x64](https://github.com/haupq-g/gobro/releases/download/v0.1.37/Gobro-Setup-0.1.37.exe)
+## [Скачать Gobro 0.1.38 для Windows x64](https://github.com/haupq-g/gobro/releases/download/v0.1.38/Gobro-Setup-0.1.38.exe)
 
-Запустите установщик или [скачайте ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.37/gobro-0.1.37-win64.zip), распакуйте его и откройте `gobro.exe`.
+Запустите установщик или [скачайте ZIP без установки](https://github.com/haupq-g/gobro/releases/download/v0.1.38/gobro-0.1.38-win64.zip), распакуйте его и откройте `gobro.exe`.
 
-[Страница выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.37) · [Инструкция](app/ИНСТРУКЦИЯ.txt) · [Проверки и SHA-256](RELEASE.md) · [Все версии](https://github.com/haupq-g/gobro/releases)
+[Страница выпуска](https://github.com/haupq-g/gobro/releases/tag/v0.1.38) · [Инструкция](app/ИНСТРУКЦИЯ.txt) · [Проверки и SHA-256](RELEASE.md) · [Все версии](https://github.com/haupq-g/gobro/releases)
 
 Браузер для Windows x64 на Rust, Tauri и Microsoft Edge WebView2. На новой вкладке можно выбрать портрет героя, настроить пиксельный фон и собрать инвентарь из своих ссылок.
 
 Предварительный выпуск. ZIP подписан Ed25519. Установщик и EXE без Authenticode. Полная приёмка ещё идёт. Не используйте сборку для чувствительных данных.
+
+## Что нового в 0.1.38
+
+Погода отображается только справа. Свои фото и видео переходят в фон через пиксельную тень. Настройки открываются без ожидания списка героев.
 
 ## Что нового в 0.1.37
 

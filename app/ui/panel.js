@@ -1199,15 +1199,7 @@ function resizePortrait(){
   const width=canvas.clientWidth||strip.clientWidth
   if(!width)return
   const height=canvas.clientHeight||Math.max(1,innerHeight-88)
-  if(personal){
-    canvas.width=width
-    canvas.height=height
-    strip.width=strip.clientWidth||width
-    strip.height=strip.clientHeight||1
-    drawPortrait()
-    return
-  }
-  const block=landscapes.has(currentHero)?Math.max(2,height/150):Math.max(4,Math.round(height/80))
+  const block=personal||landscapes.has(currentHero)?Math.max(2,height/150):Math.max(4,Math.round(height/80))
   const w=shade.width=mosaic.canvas.width=Math.max(3,Math.round(width/block))
   const h=shade.height=mosaic.canvas.height=Math.round(height/block)
   canvas.width=w*subdivisions
@@ -1423,11 +1415,9 @@ function syncPortrait(){
     const video=personal.media
     if(video.tagName==='VIDEO'){
       if(!animateShade)video.pause()
-      else{
-        video.play().catch(()=>drawPortrait())
-        shadeTimer=setInterval(drawPortrait,1000/30)
-      }
+      else video.play().catch(()=>drawPortrait())
     }
+    if(animateShade)shadeTimer=setInterval(drawPortrait,1000/30)
     return
   }
   if(!animateShade){
@@ -1507,7 +1497,6 @@ async function loadPortrait(prepared){
   if(landscapes.has(hero)||prepared)fadePortrait()
   if(personal)releaseBackground(personal)
   personal=prepared
-  canvas.classList.toggle('personal',!!personal)
   currentHero=hero
   hasVideoFrame=false
   clip.pause()
@@ -1658,7 +1647,7 @@ submit('shortcut',async()=>{
 })
 
 const gallery=$('gallery'),showBackground=$('appearance').querySelector('[value=background]')
-let heroNames=[],galleryTimer
+let heroNames=[],galleryTimer,heroLoading
 // Exceptions to title case from https://www.dota2.com/datafeed/herolist?language=english
 const heroTitles=new Map(Object.entries({
   antimage:'Anti-Mage',nevermore:'Shadow Fiend',vengefulspirit:'Vengeful Spirit',
@@ -1770,7 +1759,7 @@ function showGallery(heroes,reset=true){
   gallery.scrollTop=0
   if(!ids.length){
     const empty=document.createElement('p')
-    empty.textContent=heroNames.length?'Герой не найден':'Нет локальных портретов. Для этой категории нужны видео из установленной Dota 2.'
+    empty.textContent=heroLoading?'Загрузка героев…':heroNames.length?'Герой не найден':'Нет локальных портретов. Для этой категории нужны видео из установленной Dota 2.'
     gallery.append(empty)
     return
   }
@@ -1816,14 +1805,22 @@ function showGallery(heroes,reset=true){
   syncGallery()
 }
 $('showScenes').onclick=()=>showGallery(false)
-$('showHeroes').onclick=()=>showGallery(true)
+function showHeroes(){
+  if(!heroLoading)heroLoading=loadHeroNames().catch(say).finally(()=>{
+    heroLoading=null
+    if(sheet.open&&!$('appearance').hidden&&showBackground.checked&&$('showHeroes').getAttribute('aria-pressed')==='true')showGallery(true,false)
+  })
+  showGallery(true)
+}
+$('showHeroes').onclick=showHeroes
 $('heroSearch').oninput=()=>showGallery(true,false)
 $('heroSearch').onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
 function updateHero(){
   $('heroSettings').hidden=!showBackground.checked
-  if(showBackground.checked&&chosenHero().startsWith('local-'))run(showMyBackgrounds)
-  else if(showBackground.checked)showGallery(!landscapes.has(chosenHero()))
-  else stopGallery()
+  if(!showBackground.checked)return stopGallery()
+  if(chosenHero().startsWith('local-'))return showMyBackgrounds().catch(say)
+  if(landscapes.has(chosenHero()))showGallery(false)
+  else showHeroes()
 }
 const hints=$('hints')
 hints.onchange=()=>{
@@ -1840,19 +1837,21 @@ async function appearance(){
   for(const input of $('appearance').querySelectorAll('input[value]'))input.checked=!settings.hidden.includes(input.value)
   $('darkRight').checked=$('home').hasAttribute('data-dark-right')
   $('homeGlow').checked=!$('home').hasAttribute('data-flat')
-  const names=new Set(await call('portraits'))
-  const saved=await portraitCache().then(cache=>cache.keys()).catch(()=>[])
+  $('showScenes').lastElementChild.textContent=landscapes.size
+  icon($('applyHero'),'check',true)
+  await dialog('appearance','Вид новой вкладки')
+  updateHero()
+  sheet.scrollTop=0
+}
+async function loadHeroNames(){
+  const [files,saved]=await Promise.all([call('portraits'),portraitCache().then(cache=>cache.keys()).catch(()=>[])])
+  const names=new Set(files)
   for(const key of saved)names.add(new URL(key.url).pathname.split('/').pop().slice(0,-5))
   names.delete('armadillo')
   if(names.has('dark_willow')&&names.has('sylph'))
     names.delete(chosenHero()==='sylph'?'dark_willow':'sylph')
   heroNames=[...names].filter(id=>/^[a-z0-9_]{1,80}$/.test(id)).sort()
-  $('showScenes').lastElementChild.textContent=landscapes.size
   $('showHeroes').lastElementChild.textContent=heroNames.length
-  icon($('applyHero'),'check',true)
-  await dialog('appearance','Вид новой вкладки')
-  updateHero()
-  sheet.scrollTop=0
 }
 click('look',appearance)
 click('custom',appearance)
