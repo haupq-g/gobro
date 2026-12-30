@@ -51,7 +51,7 @@
 <section id="error" hidden><h1>Не удалось открыть страницу</h1><p id="reason"></p><button id="retry">Повторить</button></section>
 <img id="menuPreview" alt="">
 <dialog id="sheet" aria-labelledby="heading">
-<div class="row"><h2 id="heading"></h2><button id="dismiss" title="Закрыть">×</button></div>
+<div class="row"><button id="addonBack" hidden title="К списку расширений" aria-label="К списку расширений">←</button><h2 id="heading"></h2><button id="dismiss" title="Закрыть">×</button></div>
 <form id="pinPlaces">
   <p id="pinName" dir="auto"></p>
   <label><input id="pinTop" type="checkbox">На верхней панели</label>
@@ -158,6 +158,7 @@
 </form>
 <section id="confirmDelete"><p id="deleteText"></p><button id="confirmYes">Удалить</button><button id="confirmNo">Отмена</button></section>
 <section id="tools" hidden>
+<div id="addonSurface" hidden></div>
 <nav aria-label="Инструменты">
 <button data-pane="passwords">Пароли</button><button data-pane="addons">Расширения</button>
 </nav>

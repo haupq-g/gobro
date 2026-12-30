@@ -18,7 +18,35 @@ function clearVault(){
   }
   $('unlocked').hidden=true
 }
+const addonSurface=$('addonSurface')
+function fitAddon(){
+  if(addonSurface.hidden||!sheet.open)return
+  const {x,y,width,height}=addonSurface.getBoundingClientRect()
+  return call('addonBounds',0,[x,y,width,height])
+}
+window.addEventListener('resize',fitAddon)
+click('addonBack',()=>selectPane('addons'))
+async function showAddon(entry,page){
+  $('addons').hidden=true
+  $('tools').dataset.mode='extension'
+  $('heading').textContent=page==='options'?'Настройки · '+entry.name:entry.name
+  $('addonBack').hidden=addonSurface.hidden=false
+  $('addonBack').focus()
+  sheet.scrollTop=0
+  try{
+    await call('addonOpen',0,{id:entry.id,page})
+    if(addonSurface.hidden)return call('addonClose')
+    await fitAddon()
+  }catch(error){
+    if(!addonSurface.hidden)await selectPane('addons')
+    throw error
+  }
+}
 function closeTools(){
+  if(!addonSurface.hidden){
+    $('addonBack').hidden=addonSurface.hidden=true
+    call('addonClose')
+  }
   if(!$('passwords').hidden)call('vaultLock').catch(()=>{})
   clearVault()
   $('tools').removeAttribute('data-mode')
@@ -381,7 +409,7 @@ async function loadAddons(){
     const change=async action=>{await call(action,0,entry.id);await loadAddons()}
     for(const [page,label] of [['popup','Открыть'],['options','Настройки']]){
       if(!entry[page])continue
-      const button=toolButton(label,()=>call('addonOpen',0,{id:entry.id,page}))
+      const button=toolButton(label,()=>showAddon(entry,page))
       button.disabled=!entry.enabled
       row.append(button)
     }

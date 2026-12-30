@@ -599,3 +599,14 @@ body:has(#topLinks:not([hidden])) :is(main,#error){height:calc(100vh - 122px)}
 #pinPlaces label:hover{background:var(--hover)}
 #pinPlaces input{width:17px;height:17px;flex:none;margin:0 10px 0 0}
 #pinApply{width:100%;margin-top:12px;border-radius:6px;background:var(--focus);color:#17171a;font-weight:700}
+
+#sheet[data-anchor]:has(#addonSurface:not([hidden])){
+  width:min(498px,calc(100vw - 20px));padding:8px;overflow:hidden;animation:none
+}
+#sheet:has(#addonBack:not([hidden])) #heading{
+  flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;margin:0
+}
+#addonBack{width:34px;height:34px;border-radius:8px;font-size:21px;color:var(--focus)}
+#addonBack:hover{background:var(--hover)}
+#tools[data-mode=extension] nav{display:none}
+#addonSurface{height:min(640px,calc(100dvh - var(--popup-top) - 80px));background:var(--input);outline:1px solid var(--line)}

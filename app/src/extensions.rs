@@ -126,21 +126,17 @@ fn installed_manifest(profile:&Path,id:&str)->Option<Value>{
 
 fn open_page(panel:&Webview,id:&str,m:&Value,kind:&str)->Result<()>{
     let url=page_url(id,m,kind).ok_or("У расширения нет такой страницы")?;
-    let label=format!("addon-{id}-{kind}");
-    if let Some(w)=panel.app_handle().get_webview_window(&label){
-        w.unminimize()?;
-        w.set_focus()?;
-        return Ok(())
+    let parent=panel.window();
+    let label=format!("addon-{id}-{kind}-{}",parent.label());
+    for view in parent.webviews().into_iter().filter(|v|v.label().starts_with("addon-")){
+        view.close()?;
     }
     let host=id.to_owned();
-    let b=tauri::WebviewWindowBuilder::new(panel.app_handle(),label,tauri::WebviewUrl::External("about:blank".parse()?));
-    let b=if *crate::update::LEGACY_HANDOFF{b}else{b.additional_browser_args(crate::browser_args())};
-    let window=b
-        .title("Расширение Gobro").inner_size(480.,640.).min_inner_size(320.,240.)
+    let b=crate::webview(label,"about:blank".parse()?)
         .data_directory(panel.state::<PathBuf>().join("Sites")).browser_extensions_enabled(true)
         .on_navigation(move|url|url.as_str()=="about:blank"||(url.scheme()=="chrome-extension"&&url.host_str()==Some(host.as_str())))
-        .on_download(|_,_|false).on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
-        .build()?;
+        .on_download(|_,_|false).on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny);
+    let window=parent.add_child(b,tauri::LogicalPosition::new(-5.,-5.),tauri::LogicalSize::new(1.,1.))?;
     let id=id.to_owned();
     let (tx,rx)=mpsc::channel();
     // SAFETY: the controller is accessed only on its owning thread.
@@ -170,6 +166,17 @@ fn extension_pages(){
 }
 
 pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
+    if matches!(action,"addonBounds"|"addonClose"){
+        for view in panel.window().webviews().into_iter().filter(|v|v.label().starts_with("addon-")){
+            if action=="addonClose"{view.close()?;continue}
+            let [x,y,width,height]:[f64;4]=serde_json::from_value(value.clone())?;
+            view.set_bounds(tauri::Rect{
+                position:tauri::LogicalPosition::new(x,y).into(),
+                size:tauri::LogicalSize::new(width,height).into()
+            })?;
+        }
+        return Ok(Value::Null)
+    }
     let mut folder=value["folder"].as_str().unwrap_or_default().to_owned();
     if action=="addonCreate"{return create(&folder,&value)}
     if action=="addonStore"{return download(value.as_str().unwrap_or_default())}
@@ -244,8 +251,9 @@ pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
                                 return Ok(Some(m))
                             }
                         }
-                        for kind in ["popup","options"]{
-                            if let Some(w)=host_panel.app_handle().get_webview_window(&format!("addon-{id}-{kind}")){w.close()?;}
+                        let prefix=format!("addon-{id}-");
+                        for view in host_panel.app_handle().webviews().values().filter(|v|v.label().starts_with(&prefix)){
+                            view.close()?;
                         }
                         let tx=tx.clone();
                         let done=Box::new(move|hr:windows::core::Result<()>|{

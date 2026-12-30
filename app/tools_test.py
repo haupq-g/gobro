@@ -52,13 +52,19 @@ def addons(root):
     assert item['enabled'] and item['popup'] and item['options']
     c.js('loadAddons()')
     c.wait("[...$('addonList').querySelectorAll('button')].some(b=>b.textContent==='Открыть')")
-    for page in ['popup','options']:
-        invoke('addonOpen',{'id':item['id'],'page':page})
-        popup='addon-'+item['id']+'-'+page
+    for page,label in [('popup','Открыть'),('options','Настройки')]:
+        c.js(f"[...$('addonList').querySelectorAll('button')].find(b=>b.textContent==='{label}').click()")
+        c.wait("!$('addonSurface').hidden && $('addonSurface').getBoundingClientRect().bottom<=innerHeight")
+        c.js("window.readyAddon=false;queue.then(()=>readyAddon=true);true")
+        c.wait("window.readyAddon")
+        popup='addon-'+item['id']+'-'+page+'-main'
         c.wait("document.body.textContent==='worker-ok'",popup)
+        width,height=c.js("[$('addonSurface').clientWidth,$('addonSurface').clientHeight]")
+        c.wait(f"Math.abs(innerWidth-{width})<=1 && Math.abs(innerHeight-{height})<=1",popup)
         c.js("window.denied=null;window.__TAURI_INTERNALS__.invoke('control',{action:'load',id:0,value:null}).then(()=>denied=false,()=>denied=true);true",popup)
         c.wait('window.denied===true',popup)
-        invoke('addonOpen',{'id':item['id'],'page':page})
+        c.js("$('addonBack').click()")
+        c.wait("$('addonSurface').hidden && !!$('addonList').querySelector('button')")
     invoke('addonOpen',{'id':item['id'],'page':'https://example.org/'},denied=True)
     invoke('addonOpen',{'id':'a'*32,'page':'popup'},denied=True)
     c.js("$('dismiss').click()")
@@ -66,8 +72,10 @@ def addons(root):
     c.visit('/addon')
     view='site'+str(c.js('active.id'))
     c.wait("document.body.dataset.extension==='qa'",view)
-    c.js("chrome.storage.local.get('qa').then(v=>document.body.dataset.saved=v.qa);true",'addon-'+item['id']+'-popup')
-    c.wait("document.body.dataset.saved==='storage-ok'",'addon-'+item['id']+'-popup')
+    invoke('addonOpen',{'id':item['id'],'page':'popup'})
+    c.wait("document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup-main')
+    c.js("chrome.storage.local.get('qa').then(v=>document.body.dataset.saved=v.qa);true",'addon-'+item['id']+'-popup-main')
+    c.wait("document.body.dataset.saved==='storage-ok'",'addon-'+item['id']+'-popup-main')
     assert not c.js("document.body.dataset.extension")
     invoke('addonDisable',item['id'])
     assert not invoke('addonList')[0]['enabled']
@@ -80,7 +88,7 @@ def addons(root):
     restored,=invoke('addonList')
     assert restored['popup'] and restored['options'],restored
     invoke('addonOpen',{'id':item['id'],'page':'popup'})
-    c.wait("document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup')
+    c.wait("document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup-main')
     invoke('addonRemove',item['id'])
     assert not invoke('addonList')
     manifest['action']={'default_title':'Open'}
@@ -90,7 +98,7 @@ def addons(root):
     item,=invoke('addonList')
     assert item['popup']
     invoke('addonOpen',{'id':item['id'],'page':'popup'})
-    c.wait("location.pathname==='/index.html' && document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup')
+    c.wait("location.pathname==='/index.html' && document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup-main')
     invoke('addonRemove',item['id'])
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
