@@ -102,6 +102,15 @@ fn page_url(id:&str,m:&Value,kind:&str)->Option<tauri::Url>{
     (url.scheme()=="chrome-extension"&&url.host_str()==Some(id)&&url.username().is_empty()&&url.password().is_none()&&url.port().is_none()).then_some(url)
 }
 
+fn with_index_page(mut m:Value,folder:&str)->Value{
+    // WebView2 has no toolbar click for actions that open a full extension page.
+    if m["action"].is_object()&&m["action"]["default_popup"].is_null()
+        &&m["side_panel"]["default_path"].is_null()&&Path::new(folder).join("index.html").is_file(){
+        m["action"]["default_popup"]=json!("index.html");
+    }
+    m
+}
+
 fn installed_manifest(profile:&Path,id:&str)->Option<Value>{
     if let Some(m)=MANIFESTS.lock().unwrap().get(id){return Some(m.clone())}
     // shortcut: WebView2 has no manifest API; revisit if its profile format changes.
@@ -109,7 +118,7 @@ fn installed_manifest(profile:&Path,id:&str)->Option<Value>{
         let Some(prefs)=fs::read(profile.join(name)).ok().and_then(|b|serde_json::from_slice::<Value>(&b).ok()) else{continue};
         let entry=&prefs["extensions"]["settings"][id];
         if let Some(folder)=entry["path"].as_str()
-            && let Ok(m)=manifest(folder){return Some(m)}
+            && let Ok(m)=manifest(folder){return Some(with_index_page(m,folder))}
         if entry["manifest"].is_object(){return Some(entry["manifest"].clone())}
     }
     None
@@ -187,7 +196,7 @@ pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
             profile.ProfilePath(&mut profile_path)?;
             let profile_path=PathBuf::from(take_pwstr(profile_path));
             if action=="addonInstall"{
-                let m=value["manifest"].clone();
+                let m=with_index_page(value["manifest"].clone(),&folder);
                 let tx=tx.clone();
                 return profile.AddBrowserExtension(&HSTRING::from(folder),
                     &ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move|hr,ext|{

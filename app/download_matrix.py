@@ -18,6 +18,8 @@ def serve(self):
         return
     name = 'Отчёт за июнь.txt' if case == 'unicode' else case + '.txt'
     count = 0 if case == 'empty' else 512 if case == 'large' else 64
+    if case == 'installer':
+        name, count = 'installer.exe', 9632
     self.send_response(200)
     self.send_header('Content-Type', 'application/octet-stream')
     self.send_header('Content-Disposition', "attachment; filename*=UTF-8''" + quote(name))
@@ -68,12 +70,17 @@ def finish(job, name, size=64):
     state = js(f"jobs.get({job})")
     assert state['status'] == 'Сохранено' and state['name'] == name, state
     target = s.root / name
-    assert target.read_bytes() == block * size
+    with target.open('rb') as f:
+        for _ in range(size):
+            assert f.read(len(block)) == block
+        assert not f.read(1)
     assert 'ZoneId=3' in (s.root / (name + ':Zone.Identifier')).read_text()
     print('PASS', name, state['bytes'], state['total'])
 
 def matrix():
     s.boot()
+    for fields, expected in [('bytes:9','Нет данных'), ('bytes:10','Файл получен'), ('bytes:10,saving:true','Сохранение на диск')]:
+        assert js(f'progressLabel({{total:10,changed:Date.now()-31000,{fields}}})').startswith(expected)
     for scheme, url in [('blob', "URL.createObjectURL(new Blob(['hello']))"),
                         ('data', "'data:text/plain,hello'")]:
         visit('/' + scheme)
@@ -93,7 +100,7 @@ def matrix():
     visit('/matrix')
     for case, name, count in [('unicode','Отчёт за июнь.txt',64), ('empty','empty.txt',0),
                               ('unknown','unknown.txt',64), ('redirect','final.txt',64),
-                              ('post','post.txt',64), ('large','large.txt',512)]:
+                              ('post','post.txt',64), ('installer','installer.exe',9632), ('large','large.txt',512)]:
         job = request(case)
         save(job)
         finish(job, name, count)

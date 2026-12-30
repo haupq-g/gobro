@@ -119,7 +119,13 @@ fn publish(temp:&Path,target:&Path,zone:bool)->Result<()>{
     if zone{
         let mut stream=temp.as_os_str().to_os_string();
         stream.push(":Zone.Identifier");
-        fs::write(stream,b"[ZoneTransfer]\r\nZoneId=3\r\n")?;
+        let mark=b"[ZoneTransfer]\r\nZoneId=3\r\n";
+        let mut existing=Vec::new();
+        use std::io::Read;
+        let read=fs::File::open(&stream).and_then(|f|f.take(mark.len() as u64+1).read_to_end(&mut existing));
+        if read.is_err()||existing!=mark{
+            fs::write(stream,mark)?;
+        }
     }
     // Same volume, no replacement even if another writer won the race.
     unsafe{MoveFileExW(&HSTRING::from(temp.as_os_str()),&HSTRING::from(target.as_os_str()),MOVEFILE_WRITE_THROUGH)?};
@@ -198,13 +204,27 @@ fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->
             o.InterruptReason(&mut reason)?;
             o.BytesReceived(&mut bytes)?;
             let Some(job)=JOBS.with(|q|q.borrow_mut().remove(&id)) else{return Ok(())};
-            let status=if state==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED{
-                if publish(&job.temp,&job.target,zone).is_ok(){
-                    DONE.with(|q|q.borrow_mut().insert(id,job.target.parent().unwrap().to_owned()));
-                    "Сохранено".to_string()
-                }else if job.target.exists(){"Файл уже существует. Выберите другое имя".into()}
-                else{"Не удалось сохранить. Проверьте диск и права на папку".into()}
-            }else if reason==COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED{"Отменено".into()}
+            finish(&h,&job);
+            if state==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED{
+                send(&h,0,json!({"job":id,"saving":true,"bytes":bytes}));
+                let h=h.clone();
+                let Job{temp,target,..}=job;
+                // Windows may scan the file during marking or rename. Keep WebView2 on the UI thread.
+                tauri::async_runtime::spawn_blocking(move||{
+                    let saved=publish(&temp,&target,zone).is_ok();
+                    let status=if saved{"Сохранено"}
+                        else if target.exists(){"Файл уже существует. Выберите другое имя"}
+                        else{"Не удалось сохранить. Проверьте диск и права на папку"};
+                    cleanup(&temp);
+                    let _=h.clone().run_on_main_thread(move||{
+                        if saved{DONE.with(|q|q.borrow_mut().insert(id,target.parent().unwrap().to_owned()));}
+                        send(&h,0,json!({"job":id,"status":status,"bytes":bytes}));
+                    });
+                });
+                return Ok(())
+            }
+            cleanup(&job.temp);
+            let status=if reason==COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED{"Отменено".into()}
             else{match reason{
                 COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_NO_SPACE=>"На диске нет места".into(),
                 COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_FILE_ACCESS_DENIED=>"Нет доступа к папке".into(),
@@ -213,7 +233,6 @@ fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->
                 COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED=>"Загрузка прервана. Проверьте соединение и повторите".into(),
                 _=>format!("Загрузка прервана. Код WebView2 — {}",reason.0)
             }};
-            finish(&h,&job);
             send(&h,0,json!({"job":id,"status":status,"bytes":bytes}));
             Ok(())
         })),&mut token)?;
@@ -231,6 +250,7 @@ pub fn cancel(id:u32)->Result<()>{
 fn terminate(app:&AppHandle,id:u32,status:&str){
     if let Some(job)=JOBS.with(|q|q.borrow_mut().remove(&id)){
         unsafe{let _=job.op.Cancel();}
+        cleanup(&job.temp);
         finish(app,&job);
         send(app,0,json!({"job":id,"status":status}));
     }
@@ -242,7 +262,6 @@ pub fn running(tab:u32)->bool{
     JOBS.with_borrow(|jobs|jobs.values().any(|j|j.tab==tab))
 }
 fn finish(app:&AppHandle,job:&Job){
-    cleanup(&job.temp);
     if job.detached&&!running(job.tab)&&let Some(v)=app.get_webview(&format!("site{}",job.tab)){
         let _=tauri::async_runtime::spawn_blocking(move||v.close());
     }

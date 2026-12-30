@@ -2567,7 +2567,9 @@ function fileSize(bytes){
 }
 function progressLabel(job){
   const seconds=Math.floor((Date.now()-job.changed)/1000)
-  const status=job.status||(seconds>=20?'Нет данных '+seconds+' с. Проверьте сеть или отмените и повторите скачивание':'Загружается')
+  const status=job.status||(job.saving?'Сохранение на диск':
+    job.total>0&&job.bytes>=job.total?'Файл получен. Ожидание завершения загрузки':
+    seconds>=20?'Нет данных '+seconds+' с. Проверьте сеть или отмените и повторите скачивание':'Загружается')
   return status+' · '+fileSize(job.bytes||0)+(job.total>0&&!job.status?' из '+fileSize(job.total):'')
 }
 function paintJobs(){
@@ -2590,7 +2592,7 @@ function paintJobs(){
       text.append(progress)
     }
     row.append(text)
-    if(!job.status)row.append(button('Отменить','Отменить загрузку',()=>call('cancelDownload',id),'close'))
+    if(!job.status&&!job.saving)row.append(button('Отменить','Отменить загрузку',()=>call('cancelDownload',id),'close'))
     if(job.status==='Сохранено')row.append(button('Папка','Открыть папку',()=>call('folder',id),'folder'))
     box.append(row)
   }

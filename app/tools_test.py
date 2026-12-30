@@ -83,6 +83,15 @@ def addons(root):
     c.wait("document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup')
     invoke('addonRemove',item['id'])
     assert not invoke('addonList')
+    manifest['action']={'default_title':'Open'}
+    (addon/'manifest.json').write_text(json.dumps(manifest),encoding='utf-8')
+    (addon/'popup.html').rename(addon/'index.html')
+    invoke('addonInstall',{'folder':str(addon),'manifest':manifest})
+    item,=invoke('addonList')
+    assert item['popup']
+    invoke('addonOpen',{'id':item['id'],'page':'popup'})
+    c.wait("location.pathname==='/index.html' && document.body.textContent==='worker-ok'",'addon-'+item['id']+'-popup')
+    invoke('addonRemove',item['id'])
 
 with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as temp:
     os.environ['TMP']=os.environ['TEMP']=temp
