@@ -49,6 +49,7 @@ pub fn keys(c:&ICoreWebView2Controller,app:AppHandle,label:String)->Result<()>{
             let action=match (ctrl,k){
                 (true,70)=>"find",(true,80)=>"print",
                 (true,187|107)=>"larger",(true,189|109)=>"smaller",(true,48|96)=>"resetZoom",
+                (false,27) if GetKeyState(VK_SHIFT.0 as i32)<0=>"tasks",
                 (false,121)=>"menu",(true,77)=>"mute",
                 (true,65) if GetKeyState(VK_SHIFT.0 as i32)<0=>"tabs",
                 (true,78) if GetKeyState(VK_SHIFT.0 as i32)<0=>"private",
@@ -64,7 +65,7 @@ pub fn keys(c:&ICoreWebView2Controller,app:AppHandle,label:String)->Result<()>{
                 (true,9)=>"next",(true,82)|(_,116)=>"reload",(_,122)=>"fullscreen",
                 (_,27)=>"escape",(_,123)|(true,83|79)=>"ignore",_=>return Ok(())
             };
-            if k!=27{a.SetHandled(true)?}
+            if k!=27||action=="tasks"{a.SetHandled(true)?}
             if event==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN||(k==121&&event==COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN){
                 let app=app.clone();
                 let label=label.clone();
@@ -219,6 +220,13 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
     let v=c.CoreWebView2()?;
     check_mode(&v)?;
     let mut t=0;
+    let h=app.clone();
+    c.add_GotFocus(&FocusChangedEventHandler::create(Box::new(move|_,_|{
+        if let Some(view)=h.get_webview(&format!("site{id}"))&&super::state(&view.window(),|s|s.second==id){
+            send(&h,id,json!({"paneFocus":true}));
+        }
+        Ok(())
+    })),&mut t)?;
     super::downloads::install(&v,app.clone(),id)?;
     let h=app.clone();
     v.cast::<ICoreWebView2_15>()?.add_FaviconChanged(&FaviconChangedEventHandler::create(Box::new(move|view,_|{
@@ -404,3 +412,66 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
  }
 }
 
+
+pub fn game_running()->Result<bool>{
+    use windows::Win32::{System::Diagnostics::ToolHelp::*,Foundation::CloseHandle};
+    let games=["dota2.exe","cs2.exe","valorant-win64-shipping.exe","fortniteclient-win64-shipping.exe",
+        "league of legends.exe","gta5.exe","gta5_enhanced.exe","r5apex.exe","tslgame.exe","rustclient.exe","overwatch.exe"];
+    // Only the yes/no result leaves this function.
+    unsafe{
+        let snapshot=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0)?;
+        let mut item=PROCESSENTRY32W{dwSize:std::mem::size_of::<PROCESSENTRY32W>() as u32,..Default::default()};
+        let mut next=Process32FirstW(snapshot,&mut item);
+        let mut found=false;
+        while next.is_ok(){
+            let name=String::from_utf16_lossy(item.szExeFile.split(|c|*c==0).next().unwrap_or_default());
+            if games.iter().any(|g|name.eq_ignore_ascii_case(g)){found=true;break}
+            next=Process32NextW(snapshot,&mut item);
+        }
+        CloseHandle(snapshot)?;
+        Ok(found)
+    }
+}
+pub fn performance(c:ICoreWebView2Controller,app:AppHandle,id:u32,cmd:&str)->Result<bool>{
+    unsafe{
+        let v=c.CoreWebView2()?;
+        if cmd=="taskManager"{
+            v.cast::<ICoreWebView2_6>()?.OpenTaskManagerWindow()?;
+            return Ok(true)
+        }
+        let page=v.cast::<ICoreWebView2_3>()?;
+        if cmd=="wakeTab"{
+            if let Ok(memory)=v.cast::<ICoreWebView2_19>(){
+                let _=memory.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL);
+            }
+            page.Resume()?;
+            return Ok(true)
+        }
+        let mut visible=BOOL::default();
+        c.IsVisible(&mut visible)?;
+        let mut audio=BOOL::default();
+        v.cast::<ICoreWebView2_8>()?.IsDocumentPlayingAudio(&mut audio)?;
+        if visible.as_bool()||audio.as_bool(){return Ok(false)}
+        let core=v.clone();
+        v.ExecuteScript(windows::core::w!("document.hidden && document.readyState==='complete' && !window.gobroEdited && ![...document.querySelectorAll('audio,video')].some(m=>!m.paused)"),
+            &ExecuteScriptCompletedHandler::create(Box::new(move|hr,result|{
+                let mut visible=BOOL::default();
+                if hr.is_err()||result!="true"||c.IsVisible(&mut visible).is_err()||visible.as_bool()||super::downloads::running(id){
+                    send(&app,id,json!({"asleep":false}));
+                    return Ok(())
+                }
+                let h=app.clone();
+                let memory=core.cast::<ICoreWebView2_19>().ok();
+                if page.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(move|hr,ok|{
+                    let asleep=hr.is_ok()&&ok&&c.IsVisible(&mut visible).is_ok()&&!visible.as_bool();
+                    if asleep&&let Some(m)=memory{
+                        let _=m.SetMemoryUsageTargetLevel(COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW);
+                    }
+                    send(&h,id,json!({"asleep":asleep}));
+                    Ok(())
+                }))).is_err(){send(&app,id,json!({"asleep":false}))}
+                Ok(())
+            })))?;
+        Ok(true)
+    }
+}

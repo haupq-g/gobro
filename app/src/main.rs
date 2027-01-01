@@ -26,7 +26,7 @@ static NEXT_TAB:AtomicU32=AtomicU32::new(1);
 static SPARE:AtomicU32=AtomicU32::new(0);
 static NEXT_WINDOW:AtomicU32=AtomicU32::new(1);
 #[derive(Default)]
-struct WindowState { active:u32, hints:u32, video:bool, prepared:bool }
+struct WindowState { active:u32, second:u32, right:bool, rail:bool, hints:u32, video:bool, prepared:bool }
 thread_local! {
     static WINDOWS:std::cell::RefCell<std::collections::HashMap<String,WindowState>>=Default::default();
 }
@@ -59,13 +59,22 @@ fn layout(w:&tauri::Window,size:PhysicalSize<u32>)->tauri::Result<()>{
     if let Some(panel)=w.get_webview(&panel_name(w)){
         panel.set_size(size)?;
     }
-    let id=state(&w,|s|s.active);
-    if id!=0&&let Some(v)=w.get_webview(&format!("site{id}")){
-        let y=if state(w,|s|s.video){0}else{((88.+state(w,|s|s.hints) as f64)*w.scale_factor()?).round() as u32};
-        let edge=if y==0||w.is_maximized()?||w.is_fullscreen()?{0}else{(5.*w.scale_factor()?).round() as u32};
+    let (active,second,right,rail,hints,video)=state(w,|s|(s.active,s.second,s.right,s.rail,s.hints,s.video));
+    let scale=w.scale_factor()?;
+    let px=|n:u32|(n as f64*scale).round() as u32;
+    let y=if video{0}else{px(88+hints+if second!=0{32}else{0})};
+    let edge=if video||w.is_maximized()?||w.is_fullscreen()?{0}else{px(5)};
+    let start=if rail&&!video{px(52)}else{edge};
+    let end=size.width.saturating_sub(edge);
+    let mid=(start+end)/2;
+    for id in [active,second]{
+        if id==0{continue}
+        let Some(v)=w.get_webview(&format!("site{id}")).filter(|v|v.window()==*w) else{continue};
+        let (x,limit)=if second==0{(start,end)}
+            else if (active==id)==right{(mid+px(2),end)}else{(start,mid.saturating_sub(px(2)))};
         v.set_bounds(tauri::Rect{
-            position:PhysicalPosition::new(edge as i32,y as i32).into(),
-            size:PhysicalSize::new(size.width.saturating_sub(2*edge).max(1),size.height.saturating_sub(y+edge).max(1)).into()
+            position:PhysicalPosition::new(x as i32,y as i32).into(),
+            size:PhysicalSize::new(limit.saturating_sub(x).max(1),size.height.saturating_sub(y+edge).max(1)).into()
         })?;
     }
     Ok(())
@@ -277,19 +286,49 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 w.add_child(b,PhysicalPosition::new(-5,-5),PhysicalSize::new(1,1))?.hide()?;
             }
         }
+        "gameRunning"=>return Ok(json!(native::game_running()?)),
+        "taskManager"|"sleepTab"|"wakeTab"=>{
+            if action=="sleepTab"&&(downloads::running(id)||state(&w,|s|id==s.active||id==s.second)){
+                return Ok(json!(false))
+            }
+            let target=if id==0&&action=="taskManager"{panel.clone()}else{view()?};
+            let h=app.clone();
+            let command=action.to_owned();
+            let (tx,rx)=std::sync::mpsc::channel();
+            target.with_webview(move|wv|{
+                let _=tx.send(native::performance(wv.controller(),h,id,&command));
+            })?;
+            return Ok(json!(rx.recv()??))
+        }
         "show"=>{
             let target=if id==0{None}else{Some(view()?)};
-            let old=state(&w,|s|std::mem::replace(&mut s.active,id));
-            if old!=id&&old!=0{
-                login_picker::hide(panel.label());
-                native::answer(old,0,false)?;
-                if let Some(v)=app.get_webview(&format!("site{old}")).filter(|v|v.window()==w){v.hide()?}
+            let second=value["second"].as_u64().unwrap_or(0) as u32;
+            let other=if second!=0&&second!=id&&id!=0{
+                Some(app.get_webview(&format!("site{second}")).filter(|v|v.window()==w).ok_or("Вкладка закрыта")?)
+            }else{None};
+            let second=if other.is_some(){second}else{0};
+            let old=state(&w,|s|{
+                let old=[s.active,s.second];
+                s.active=id;
+                s.second=second;
+                s.right=value["right"]==true;
+                s.rail=value["rail"]==true;
+                old
+            });
+            if old[0]!=id{login_picker::hide(panel.label())}
+            for prev in old{
+                if prev!=0&&prev!=id&&prev!=second{
+                    native::answer(prev,0,false)?;
+                    if let Some(v)=app.get_webview(&format!("site{prev}")).filter(|v|v.window()==w){v.hide()?}
+                }
             }
             layout(&w,w.inner_size()?)?;
+            let focus=value["focus"]!=false&&value!=false;
+            if let Some(v)=other{v.show()?}
             if let Some(v)=target{
                 v.show()?;
-                if value!=false{v.set_focus()?}
-            }else if value!=false{panel.set_focus()?}
+                if focus{v.set_focus()?}
+            }else if focus{panel.set_focus()?}
         }
         "hintHeight"=>{
             state(&w,|s|s.hints=id.min(454));
@@ -297,7 +336,9 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         }
         "overlay"=>{
             login_picker::hide(panel.label());
-            if let Some(v)=app.get_webview(&format!("site{}",state(&w,|s|s.active))){v.hide()?}
+            for site in state(&w,|s|[s.active,s.second]){
+                if site!=0&&let Some(v)=app.get_webview(&format!("site{site}")).filter(|v|v.window()==w){v.hide()?}
+            }
             panel.set_focus()?
         }
         "focus"=>panel.set_focus()?,

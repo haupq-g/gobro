@@ -131,6 +131,8 @@ function updatePlayer(){
   icon($('toggleTrack'),music.playing?'pause':'play')
 }
 function draw(t){
+  t.node.classList.toggle('asleep',!!t.asleep)
+  if(pair?.includes(t))paintPanes()
   const title=t.title||t.url||'Новая вкладка'
   t.name.textContent=title
   t.node.classList.toggle('pinned',!!t.pinned)
@@ -138,7 +140,7 @@ function draw(t){
   t.badge.hidden=!t.group||!!t.pinned
   t.sound.hidden=!t.muted&&!t.playing
   if(!t.sound.hidden)icon(t.sound,t.muted?'muted':'playing')
-  t.select.title=[t.pinned&&'Закреплена',t.group,title,t.muted?'Без звука':t.playing&&'Воспроизведение'].filter(Boolean).join(' · ')
+  t.select.title=[t.asleep&&'Спит',t.pinned&&'Закреплена',t.group,title,t.muted?'Без звука':t.playing&&'Воспроизведение'].filter(Boolean).join(' · ')
   t.select.setAttribute('aria-label',t.select.title)
   const origin=t.url?new URL(t.url).origin:''
   const source=favicons[origin]||''
@@ -171,12 +173,19 @@ function draw(t){
 async function display(focus=true){
   const t=active
   draw(t)
-  await call('show',t.url&&!t.error?t.id:0,focus)
+  if(pair&&(!pair.includes(t)||pair.some(tab=>!tabs.includes(tab)||!tab.url||tab.error)))pair=null
+  paintPanes()
+  const other=!video&&pair?.find(tab=>tab!==t)
+  await wakeTab(t)
+  if(other)await wakeTab(other)
+  await call('show',t.url&&!t.error?t.id:0,{focus,second:other?.id||0,right:pair?.[1]===t,rail:!$('rail').hidden})
+  placeRail()
 }
 async function fullscreen(windowMode,elementMode){
   full=windowMode
   video=elementMode
   await call('fullscreen',0,{full:full||video,video})
+  if(active&&!sheet.open)await display(false)
 }
 async function dismiss(restore=true){
   if(asking){
@@ -198,8 +207,7 @@ async function dismiss(restore=true){
   delete sheet.dataset.anchor
   $('openDownloads').setAttribute('aria-expanded','false')
   $('menu').setAttribute('aria-expanded','false')
-  const preview=$('menuPreview')
-  if(preview.src){
+  for(const preview of document.querySelectorAll('#previews img[src]')){
     URL.revokeObjectURL(preview.src)
     preview.removeAttribute('src')
   }
@@ -213,6 +221,7 @@ async function choose(t,focus=true){
   if(sheet.open)await dismiss(false)
   if(video&&t!==active)await fullscreen(full,false)
   closeHints()
+  if(active&&active!==t)active.lastUsed=Date.now()
   active=t
   for(const tab of tabs){
     tab.node.classList.toggle('active',tab===t)
@@ -429,6 +438,7 @@ async function closeTab(t,moved=false){
   }
   updatePlayer()
   if(t===active)await choose(tabs[Math.min(index,tabs.length-1)],!moved)
+  else if(pair?.includes(t))await display(false)
   if(!moved&&t.url)await call('close',t.id)
 }
 async function navigate(input,engine){
@@ -579,6 +589,7 @@ async function key(k){
   if(k==='close')return closeTab(active)
   if(k==='next'||k==='prev')return choose(tabs[(tabs.indexOf(active)+(k==='next'?1:-1)+tabs.length)%tabs.length])
   if(sheet.open)await dismiss()
+  if(k==='tasks'&&!asking&&!pending&&!video)return showTasks()
   if(k==='address'){
     if(video)await fullscreen(false,false)
     await call('focus')
@@ -666,6 +677,18 @@ window.receive=(id,event)=>run(async()=>{
   if(event.key)return key(event.key)
   const t=tabs.find(t=>t.id===id)
   if(!t)return
+  if(event.paneFocus){
+    if(pair?.includes(t)&&t!==active&&!sheet.open&&!video)await choose(t,false)
+    return
+  }
+  if('asleep'in event){
+    t.napping=false
+    t.asleep=event.asleep
+    if(t.asleep&&(t===active||pair?.includes(t)))await wakeTab(t)
+    draw(t)
+    napStats()
+    return
+  }
   if(event.favicon){rememberFavicon(event.origin,event.favicon);return}
   if('filtered'in event){t.filtered=event.filtered;return}
   if('muted'in event){
@@ -687,7 +710,7 @@ window.receive=(id,event)=>run(async()=>{
     if(asking&&t===active)await dismiss()
     t.busy=false
     t.error='Процесс страницы завершился. Можно загрузить её заново.'
-    if(t===active&&!sheet.open)await display()
+    if((t===active||pair?.includes(t))&&!sheet.open)await display()
     return
   }
   if(event.popup){
@@ -732,7 +755,7 @@ window.receive=(id,event)=>run(async()=>{
     }
     if(!event.end)t.previous={url:t.url,title:t.title}
     t.stopped=false
-    if(t===active&&!sheet.open&&t.error)return display()
+    if((t===active||pair?.includes(t))&&!sheet.open&&t.error)return display()
   }
   draw(t)
 })
@@ -1032,15 +1055,23 @@ async function menu(){
   const available=!!active.url&&!active.error
   for(const id of ['zoom','find','print','pdf'])$(id).hidden=!available
   $('translatePage').hidden=!available||!translatable(active.url)
+  $('splitPages').hidden=!available
+  $('splitPages').textContent=pair?'Завершить разделение':'Разделить экран'
+  icon($('splitPages'),'split',true)
   if(available)$('resetZoom').textContent=await page('zoom')+'%'
   $('screen').querySelector('span').textContent=full?'Выйти из полного экрана ':'На весь экран '
   if(available){
-    const preview=$('menuPreview')
-    try{
-      const data=await window.__TAURI_INTERNALS__.invoke('menu_preview',{id:active.id})
-      preview.src=URL.createObjectURL(new Blob([data],{type:'image/jpeg'}))
-      await preview.decode()
-    }catch{ /* The menu also works before the site has painted. */ }
+    $('previews').style.top=document.querySelector('header').offsetHeight+'px'
+    const pages=pair&&!video?pair:[active]
+    $('previews').classList.toggle('dual',pages.length===2)
+    await Promise.all(pages.map(async(tab,index)=>{
+      const preview=$(index?'sidePreview':'menuPreview')
+      try{
+        const data=await window.__TAURI_INTERNALS__.invoke('menu_preview',{id:tab.id})
+        preview.src=URL.createObjectURL(new Blob([data],{type:'image/jpeg'}))
+        await preview.decode()
+      }catch{ /* The menu also works before the site has painted. */ }
+    }))
   }
   await dialog('actions','gobro')
   $('menu').setAttribute('aria-expanded','true')
@@ -1097,6 +1128,7 @@ function showPreferences(){
   for(const [category,items] of [
     ['Основные',[['launch','При запуске и восстановление вкладок'],['engine','Поисковая система'],['look','Вид новой вкладки и фон']]],
     ['Конфиденциальность',[['info','Разрешения и данные текущего сайта · камера, микрофон, уведомления, геопозиция'],['filtering','Блокировка рекламы и фильтрация запросов'],['cleanup','Очистка истории и сброс настроек'],['openTools','Менеджер паролей'],['openTransfer','Перенос паролей']]],
+    ['Окно и ресурсы',[['browserThemes','Темы браузера и цвета'],['toggleRail','Боковая панель'],['powerOptions','Производительность, спящие вкладки и игровой режим'],['taskManager','Диспетчер задач']]],
     ['Сервис',[['transfers','Загрузки'],['about','О браузере и обновления']]]
   ]){
     const group=document.createElement('section')
@@ -1257,6 +1289,7 @@ function tintPortrait(source){
     const accent=sum.map(v=>Math.round(115+130*(v-low)/range))
     root.setProperty('--hero-accent','rgb('+accent.join(',')+')')
   }else root.removeProperty('--hero-accent')
+  if(document.body.dataset.skin==='hero')applySkin('hero')
   resizePortrait()
 }
 let portraitTone=neutralTone
@@ -1489,7 +1522,7 @@ function syncPortrait(){
   syncWeather()
   clearInterval(shadeTimer)
   const visible=!$('home').hidden&&$('home').classList.contains('land')&&!document.hidden&&!contrast.matches
-  animateShade=visible&&!motion.matches
+  animateShade=visible&&!motion.matches&&!gaming
   if(personal){
     const video=personal.media
     if(video.tagName==='VIDEO'){
@@ -2029,6 +2062,7 @@ $('preset').onchange=preview
 $('pattern').oninput=preview
 submit('provider',()=>save({search:template()}))
 async function loadHome(){
+  loadWorkspace()
   localStorage.removeItem('webHints')
   changeWeather(privateMode?'':localStorage.getItem('weather'))
   if(privateMode)quick.value='Brave'
@@ -2056,7 +2090,7 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   await windowState()
   icon($('tabSearch'),'search')
   icon($('homeBooks'),'book')
-  for(const el of document.querySelectorAll('#sheet button:not([data-color]):not([data-mode]):not([data-pane]),#retry,#incognito')){
+  for(const el of document.querySelectorAll('#sheet button:not([data-skin]):not([data-color]):not([data-mode]):not([data-pane]),#retry,#incognito')){
     const name=el.id?glyphs[el.id]:el.closest('#provider,#groupForm')?'check':'save'
     if(name)icon(el,name,true)
   }

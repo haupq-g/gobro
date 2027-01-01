@@ -3,7 +3,7 @@
 <meta name="referrer" content="no-referrer">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="search.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
-<script defer src="weather.js"></script><script defer src="backgrounds.js"></script>
+<script defer src="workspace.js"></script><script defer src="weather.js"></script><script defer src="backgrounds.js"></script>
 <script defer src="words.js"></script>
 <link rel="stylesheet" href="arcade.css"><script defer src="arcade.js"></script>
 </head><body>
@@ -25,7 +25,10 @@
 <button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button>
 <form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><button type="button" id="saveSiteLogin" title="Сохранить пароль для сайта" aria-label="Сохранить пароль для сайта" hidden></button><button type="button" id="pinLink" aria-label="Сохранить сайт" aria-haspopup="dialog" aria-pressed="false" hidden></button></form>
 </div>
-<nav id="topLinks" aria-label="Сохранённые сайты" hidden></nav></header>
+<nav id="topLinks" aria-label="Сохранённые сайты" hidden></nav>
+<div id="panes" hidden><button id="paneLeft"></button><button id="paneRight"></button><button id="exitSplit" aria-label="Завершить разделение" title="Завершить разделение">×</button></div>
+</header>
+<nav id="rail" aria-label="Боковая панель" hidden></nav>
 <main id="home">
 <canvas id="portrait" aria-hidden="true"></canvas>
 <div id="clock"><button id="crest" title="Руна усиления" aria-label="Руна усиления" aria-pressed="false"><i></i></button><time><svg aria-hidden="true" viewBox="0 0 25 7" shape-rendering="crispEdges"><path id="digits" fill="currentColor"/></svg></time><span id="date"></span></div>
@@ -49,7 +52,7 @@
 </main>
 <canvas id="weatherLayer" aria-hidden="true" hidden></canvas>
 <section id="error" hidden><h1>Не удалось открыть страницу</h1><p id="reason"></p><button id="retry">Повторить</button></section>
-<img id="menuPreview" alt="">
+<div id="previews"><img id="menuPreview" alt=""><img id="sidePreview" alt=""></div>
 <dialog id="sheet" aria-labelledby="heading">
 <div class="row"><button id="addonBack" hidden title="К списку расширений" aria-label="К списку расширений">←</button><h2 id="heading"></h2><button id="dismiss" title="Закрыть">×</button></div>
 <form id="pinPlaces">
@@ -58,7 +61,7 @@
   <label><input id="pinBelow" type="checkbox">Под поиском на новой вкладке</label>
   <button id="pinApply" type="submit">Готово</button>
 </form>
-<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="preferences">Настройки</button><button id="translatePage">Перевести страницу…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
+<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="splitPages">Разделить экран</button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="toggleRail">Боковая панель</button><button id="browserThemes">Темы браузера</button><button id="powerOptions">Производительность</button><button id="taskManager">Диспетчер задач <kbd>Shift Esc</kbd></button><button id="preferences">Настройки</button><button id="translatePage">Перевести страницу…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
 <div id="tabTools">
 <button id="duplicateTab">Дублировать вкладку</button>
 <button id="pin"></button><button id="mute" aria-keyshortcuts="Control+M"></button>
@@ -71,6 +74,17 @@
 <button id="reopenTab">Вернуть закрытую вкладку <kbd>Ctrl Shift T</kbd></button>
 </div>
 <form id="tabPicker"><input type="search" id="tabQuery" aria-label="Название, адрес или группа" placeholder="Название, адрес или группа" autocomplete="off"><div id="tabResults"></div></form>
+<div id="splitPicker" hidden><p>Выберите вторую страницу</p><div id="splitList"></div></div>
+<div id="browserColors" hidden><div id="swatches"></div><p>Тема меняет цвет вкладок, панели, меню и полей. В режиме «Герой» цвет подстраивается под фон новой вкладки.</p></div>
+<div id="powerPanel" hidden>
+<label>Усыплять фоновые вкладки<select id="napDelay"><option value="0">Никогда</option><option value="1">Через минуту</option><option value="5">Через 5 минут</option><option value="15" selected>Через 15 минут</option><option value="30">Через 30 минут</option><option value="60">Через час</option></select></label>
+<label><input type="checkbox" id="gameOn">Игровой режим</label>
+<label><input type="checkbox" id="detectGames">Включать при запуске игры</label>
+<p>Проверять локально раз в 15 секунд, запущена ли поддерживаемая игра, например Dota 2 или CS2.</p>
+<p>В игровом режиме останавливаются анимации фона и сразу засыпают свободные вкладки. Закреплённые страницы, формы с правками, воспроизведение и загрузки остаются активными.</p>
+<output id="napStats" aria-live="polite"></output>
+<button id="napNow">Усыпить свободные</button><button id="wakeAll">Разбудить все</button><button id="showTasks">Диспетчер задач WebView2</button>
+</div>
 <div id="preferencesView" hidden>
 <input id="prefSearch" type="search" placeholder="Поиск по настройкам" aria-label="Поиск по настройкам">
 <div id="prefList"></div></div>

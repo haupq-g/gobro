@@ -8,7 +8,7 @@ const seasons={
 }
 let flakes=[],weatherFrame=0,lastWeather=0
 function syncWeather(){
-  const enabled=weather.value&&!document.hidden&&!$('home').hidden&&!motion.matches&&!contrast.matches
+  const enabled=!gaming&&weather.value&&!document.hidden&&!$('home').hidden&&!motion.matches&&!contrast.matches
   sky.hidden=!enabled
   if(!enabled){
     cancelAnimationFrame(weatherFrame)
