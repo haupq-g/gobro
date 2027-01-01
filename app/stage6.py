@@ -140,7 +140,7 @@ def main():
                 globals()[test]()
             finally:
                 for name in list(windows):close(name)
-                time.sleep(1)
+                time.sleep(5)
 
 def goto(url,id=1):
     js(f"run(()=>navigate('{url}'));true")

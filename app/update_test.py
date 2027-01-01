@@ -193,6 +193,8 @@ with tempfile.TemporaryDirectory(dir=probe) as tmp, ThreadingHTTPServer(('127.0.
         folder=root/case
         if case=='installed':
             iss=src/'setup.iss'
+            # Keep the temporary installer out of the user's Windows browser registrations.
+            replace(iss,'Filename: "{app}\\gobro.exe"; Parameters: "--register-browser"; Flags: waituntilterminated','; Registration skipped in QA')
             replace(iss,'AppName=Gobro','AppName=GobroQA\nAppId=GobroQA'+secrets.token_hex(16)+'\nCreateUninstallRegKey=no\nAllowNoIcons=yes\nCloseApplications=no')
             sp.run([os.environ.get('ISCC','iscc'),'/Q','/DBundle='+str(root/'old'),iss],check=True)
             sp.run([root/f'Gobro-Setup-{old}.exe','/VERYSILENT','/NOICONS','/TASKS=','/NORESTART','/DIR='+str(folder)],check=True)

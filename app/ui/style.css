@@ -610,3 +610,12 @@ body:has(#topLinks:not([hidden])) :is(main,#error){height:calc(100vh - 122px)}
 #addonBack:hover{background:var(--hover)}
 #tools[data-mode=extension] nav{display:none}
 #addonSurface{height:min(640px,calc(100dvh - var(--popup-top) - 80px));background:var(--input);outline:1px solid var(--line)}
+
+#prefSearch{width:100%;margin-bottom:10px}
+#prefList h3{font-size:13px;color:var(--focus);margin:14px 0 5px}
+#prefList button{display:block;width:100%;height:auto;text-align:left;white-space:normal;padding:9px 10px;border-radius:6px}
+#prefList button:hover{background:var(--hover)}
+#translationUrl{overflow-wrap:anywhere;max-height:7em;overflow:auto}
+#translator label,#denyLabel{margin:12px 0}
+#jobs .entry{flex-wrap:wrap}
+#jobs .entry>div{min-width:min(160px,100%)}

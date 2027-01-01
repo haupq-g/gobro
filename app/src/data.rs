@@ -57,6 +57,8 @@ pub struct Settings {
 #[derive(Clone,Default,Serialize,Deserialize,Debug,PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rules{
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub ads:bool,
     pub enabled:bool,
     pub hosts:Vec<String>,
     pub exceptions:Vec<String>
@@ -82,6 +84,12 @@ impl Rules{
                 return true
             }
         }
+        if self.ads && ["doubleclick.net","googlesyndication.com","googleadservices.com","adservice.google.com",
+            "adnxs.com","adsrvr.org","adsystem.com","amazon-adsystem.com","adfox.ru","an.yandex.ru",
+            "ad.mail.ru","ads.vk.com","criteo.com","criteo.net","taboola.com","outbrain.com","rubiconproject.com",
+            "pubmatic.com","openx.net","casalemedia.com","smartadserver.com","ads.yahoo.com","ads.twitter.com",
+            "adform.net","ads.linkedin.com","ads.tiktok.com","moatads.com","adswizz.com","adroll.com"]
+            .iter().any(|&s|host==s||host.strip_suffix(s).is_some_and(|p|p.ends_with('.'))){return true}
         self.enabled && self.hosts.iter().any(|s|host==s||host.strip_suffix(s).is_some_and(|prefix|prefix.ends_with('.')))
     }
 }
@@ -100,6 +108,18 @@ impl Settings {
     }
 }
 #[test]
+fn ad_filter(){
+    let mut r=Rules::default();
+    let ad=Url::parse("https://a.doubleclick.net/banner").unwrap();
+    let site="https://example.org";
+    assert!(!r.blocks(&ad,site));
+    r.ads=true;
+    assert!(r.blocks(&ad,site));
+    assert!(!r.blocks(&Url::parse("https://notdoubleclick.net/").unwrap(),site));
+    r.exceptions.push(site.into());
+    assert!(!r.blocks(&ad,site));
+}
+#[test]
 fn soundcloud_ads(){
     let mut rules=Rules::default();
     let top="https://soundcloud.com";
@@ -114,7 +134,7 @@ fn soundcloud_ads(){
 }
 #[test]
 fn filtering(){
-    let mut r=Rules{enabled:true,hosts:vec!["ads.test".into()],exceptions:vec!["https://a.test".into()]};
+    let mut r=Rules{ads:false,enabled:true,hosts:vec!["ads.test".into()],exceptions:vec!["https://a.test".into()]};
     assert!(r.valid());
     let u=Url::parse("https://cdn.ads.test./script.js").unwrap();
     assert!(r.blocks(&u,"https://a.test:8080"));

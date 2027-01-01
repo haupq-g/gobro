@@ -113,7 +113,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             }else{
                 let mut settings=data::load(&dir).map_err(|_|"Не удалось прочитать настройки")?;
                 match category{
-                    "hosts"=>{settings.rules.hosts.clear();settings.rules.enabled=false;}
+                    "hosts"=>{settings.rules.hosts.clear();settings.rules.ads=false;settings.rules.enabled=false;}
                     "exceptions"=>settings.rules.exceptions.clear(),
                     "appearance"=>{settings.hidden.clear();settings.frequent=false;}
                     _=>return Err("Выберите категорию".into())
@@ -257,6 +257,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             }
         }
         "download"=>downloads::choose(app,id,&value)?,
+        "pauseDownload"|"resumeDownload"=>downloads::control(id,action=="pauseDownload")?,
         "cancelDownload"=>downloads::cancel(id)?,
         "folder"=>downloads::folder(id)?,
         "downloadFolders"=>return Ok(json!([

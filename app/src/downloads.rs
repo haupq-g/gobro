@@ -65,7 +65,7 @@ pub fn install(view:&ICoreWebView2,app:AppHandle,tab:u32)->windows::core::Result
                 .find(|(_,j)|j.tab==tab&&j.uri==uri).map(|(&id,j)|(id,j.op.clone()))){
                 let mut reason=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
                 op.InterruptReason(&mut reason)?;
-                if reason!=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE{
+                if reason!=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE && reason!=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED{
                     terminate(&app,id,"Загрузка прервана. Скачайте файл заново");
                     reject("Загрузка прервана. Скачайте файл заново");
                 }else{reject("Этот файл уже загружается. Ход загрузки — Ctrl+J")}
@@ -200,9 +200,18 @@ fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->
             let mut reason=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
             let mut bytes=0;
             o.State(&mut state)?;
-            if state==COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS{return Ok(())}
+            if state==COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS{
+                send(&h,0,json!({"job":id,"paused":false}));
+                return Ok(())
+            }
             o.InterruptReason(&mut reason)?;
             o.BytesReceived(&mut bytes)?;
+            let mut can=windows::core::BOOL::default();
+            if state==COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED && reason!=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED
+                && o.CanResume(&mut can).is_ok() && can.as_bool(){
+                send(&h,0,json!({"job":id,"paused":true,"interrupted":reason!=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,"bytes":bytes}));
+                return Ok(())
+            }
             let Some(job)=JOBS.with(|q|q.borrow_mut().remove(&id)) else{return Ok(())};
             finish(&h,&job);
             if state==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED{
@@ -236,10 +245,16 @@ fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->
             send(&h,0,json!({"job":id,"status":status,"bytes":bytes}));
             Ok(())
         })),&mut token)?;
+        let retry=tauri::Url::parse(&uri).ok().filter(data::allowed).map(|u|u.to_string());
         JOBS.with(|q|q.borrow_mut().insert(id,Job{tab:req.tab,detached:false,uri,op,target:target.into(),temp:temp.into()}));
         req.args.SetCancel(false)?;
-        send(app,0,json!({"job":id,"name":target.file_name().unwrap().to_string_lossy(),"total":total,"bytes":0}));
+        send(app,0,json!({"job":id,"name":target.file_name().unwrap().to_string_lossy(),"total":total,"bytes":0,"retry":retry}));
     }
+    Ok(())
+}
+pub fn control(id:u32,pause:bool)->Result<()>{
+    let op=JOBS.with(|q|q.borrow().get(&id).map(|job|job.op.clone())).ok_or("Загрузка уже завершена")?;
+    unsafe{if pause{op.Pause()?}else{op.Resume()?}}
     Ok(())
 }
 pub fn cancel(id:u32)->Result<()>{

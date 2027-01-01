@@ -58,7 +58,7 @@
   <label><input id="pinBelow" type="checkbox">Под поиском на новой вкладке</label>
   <button id="pinApply" type="submit">Готово</button>
 </form>
-<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
+<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="preferences">Настройки</button><button id="translatePage">Перевести страницу…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
 <div id="tabTools">
 <button id="duplicateTab">Дублировать вкладку</button>
 <button id="pin"></button><button id="mute" aria-keyshortcuts="Control+M"></button>
@@ -71,7 +71,13 @@
 <button id="reopenTab">Вернуть закрытую вкладку <kbd>Ctrl Shift T</kbd></button>
 </div>
 <form id="tabPicker"><input type="search" id="tabQuery" aria-label="Название, адрес или группа" placeholder="Название, адрес или группа" autocomplete="off"><div id="tabResults"></div></form>
-<form id="rules"><label><input id="enabled" type="checkbox">Блокировать запросы к доменам</label>
+<div id="preferencesView" hidden>
+<input id="prefSearch" type="search" placeholder="Поиск по настройкам" aria-label="Поиск по настройкам">
+<div id="prefList"></div></div>
+<div id="translator" hidden><p>Google Переводчик получит адрес страницы и откроет перевод в новой вкладке. Для закрытых страниц и ссылок с личными данными перевод не подходит.</p>
+<p id="translationUrl"></p><label>Перевести на <select id="targetLang"><option value="ru">Русский</option><option value="en">Английский</option><option value="de">Немецкий</option><option value="fr">Французский</option><option value="es">Испанский</option><option value="uk">Украинский</option></select></label>
+<button id="sendTranslation">Перевести в Google</button></div>
+<form id="rules"><label><input id="blockAds" type="checkbox">Блокировать рекламные домены</label><small>Встроенный список обновляется вместе с Gobro. Исключения ниже действуют и для него.</small><label><input id="enabled" type="checkbox">Блокировать запросы к доменам</label>
 <label>По одному домену в строке, включая поддомены<textarea id="hosts" rows="5" spellcheck="false" placeholder="tracker.example"></textarea></label>
 <label>Исключения для сайтов, по одному в строке<textarea id="exceptions" rows="3" spellcheck="false" placeholder="https://example.org"></textarea></label>
 <p>Рекламные запросы SoundCloud фильтруются автоматически. Исключения действуют и для них.</p><p id="blockedCount"></p><p id="ruleHint"></p><button>Сохранить</button></form>
@@ -114,7 +120,7 @@
 <input id="pattern" aria-label="Шаблон поиска" placeholder="https://example.org/?q={q}">
 <p id="destination"></p><button>Подтвердить выбор</button></form>
 <form id="shortcut"><label>Название<input id="name" maxlength="60" required></label><label>Адрес<input id="link" placeholder="https://example.org" required></label><div class="row"><button>Сохранить</button></div></form>
-<div id="details"><p id="origin"></p><p id="protocol"></p><p id="grants"></p><button id="revoke">Отозвать и обновить вкладки сайта</button><button id="clearSite">Удалить данные сайта…</button></div>
+<div id="details"><p id="origin"></p><p id="protocol"></p><label id="denyLabel"><input type="checkbox" id="denySite">Не запрашивать разрешения для этого сайта</label><p id="grants"></p><button id="revoke">Отозвать и обновить вкладки сайта</button><button id="clearSite">Удалить данные сайта…</button></div>
 <div id="diagnostics"><p id="buildInfo"></p><p id="runtimeInfo"></p><p id="dbInfo"></p></div>
 <form id="resetForm"><label>Категория<select id="category" required>
 <option value="">Выберите данные</option>

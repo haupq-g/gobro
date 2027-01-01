@@ -697,6 +697,7 @@ window.receive=(id,event)=>run(async()=>{
   }
   if(event.blocked&&t===active)say('Всплывающее окно заблокировано')
   if(event.permission){
+    if(denied(event.origin))return call('permission',id,{token:event.token,allow:false})
     if(t!==active||sheet.open||video)return call('permission',id,{token:event.token,allow:false})
     $('request').textContent=event.origin+' запрашивает доступ — '+event.permission
     await dialog('permission','Разрешение сайта')
@@ -999,6 +1000,7 @@ function siteButton(url,name){
 }
 click('filtering',()=>{
   const rules=settings.rules
+  $('blockAds').checked=!!rules.ads
   $('enabled').checked=rules.enabled
   $('hosts').value=rules.hosts.join('\n')
   $('exceptions').value=rules.exceptions.join('\n')
@@ -1019,6 +1021,7 @@ submit('rules',async()=>{
     return url.origin
   })
   const rules={enabled:$('enabled').checked,hosts,exceptions}
+  if($('blockAds').checked)rules.ads=true
   if(!privateMode)return save({rules})
   await call('privateRules',0,rules)
   settings.rules=rules
@@ -1028,6 +1031,7 @@ submit('rules',async()=>{
 async function menu(){
   const available=!!active.url&&!active.error
   for(const id of ['zoom','find','print','pdf'])$(id).hidden=!available
+  $('translatePage').hidden=!available||!translatable(active.url)
   if(available)$('resetZoom').textContent=await page('zoom')+'%'
   $('screen').querySelector('span').textContent=full?'Выйти из полного экрана ':'На весь экран '
   if(available){
@@ -1054,8 +1058,72 @@ sheet.onclick=e=>{
   const r=sheet.getBoundingClientRect()
   if(e.clientX<r.left||e.clientX>=r.right||e.clientY<r.top||e.clientY>=r.bottom)run(()=>dismiss())
 }
+const privateDenials=new Set()
+function denied(origin){
+  return privateMode?privateDenials.has(origin):localStorage.getItem('deny:'+origin)==='1'
+}
+$('denySite').onchange=()=>{
+  const origin=new URL(active.url).origin
+  const deny=$('denySite').checked
+  if(privateMode)deny?privateDenials.add(origin):privateDenials.delete(origin)
+  else if(deny)localStorage.setItem('deny:'+origin,'1')
+  else localStorage.removeItem('deny:'+origin)
+}
+function translatable(raw){
+  try{
+    const url=new URL(raw)
+    if(!/^https?:$/.test(url.protocol)||url.username||url.password||!url.hostname.includes('.')||
+      /(^|\.)(localhost|local|internal)$|^[\d.]+$/.test(url.hostname))return
+    url.hash=''
+    url.search=''
+    return url.href
+  }catch{return}
+}
+click('translatePage',()=>{
+  $('translationUrl').textContent=translatable(active.url)
+  return dialog('translator','Перевод страницы')
+})
+click('sendTranslation',async()=>{
+  const url=$('translationUrl').textContent
+  if(!url||url!==translatable(active.url))throw 'Страница изменилась. Откройте перевод заново.'
+  const params=new URLSearchParams({sl:'auto',tl:$('targetLang').value,u:url})
+  await create()
+  await navigate('https://translate.google.com/translate?'+params)
+})
+function showPreferences(){
+  const list=$('prefList')
+  const query=$('prefSearch').value.trim().toLowerCase()
+  list.replaceChildren()
+  for(const [category,items] of [
+    ['Основные',[['launch','При запуске и восстановление вкладок'],['engine','Поисковая система'],['look','Вид новой вкладки и фон']]],
+    ['Конфиденциальность',[['info','Разрешения и данные текущего сайта · камера, микрофон, уведомления, геопозиция'],['filtering','Блокировка рекламы и фильтрация запросов'],['cleanup','Очистка истории и сброс настроек'],['openTools','Менеджер паролей'],['openTransfer','Перенос паролей']]],
+    ['Сервис',[['transfers','Загрузки'],['about','О браузере и обновления']]]
+  ]){
+    const group=document.createElement('section')
+    const heading=document.createElement('h3')
+    heading.textContent=category
+    group.append(heading)
+    for(const [id,title] of items){
+      if($(id).hidden||id==='info'&&!active.url||!(category+' '+title).toLowerCase().includes(query))continue
+      const link=document.createElement('button')
+      link.textContent=title
+      link.onclick=()=>$(id).click()
+      group.append(link)
+    }
+    if(group.childElementCount>1)list.append(group)
+  }
+  if(!list.children.length)list.textContent='Ничего не найдено'
+}
+$('prefSearch').oninput=showPreferences
+click('preferences',()=>{
+  $('prefSearch').value=''
+  showPreferences()
+  return dialog('preferencesView','Настройки')
+})
 click('info',()=>{
   const url=active.url&&new URL(active.url)
+  $('denyLabel').hidden=!url
+  $('denySite').checked=!!url&&denied(url.origin)
   $('origin').textContent=url?url.origin:'Новая вкладка gobro'
   $('protocol').textContent=!url?'Локальная страница':active.error?'Соединение не установлено':active.busy?'Подключение…':url.protocol==='https:'?'Протокол HTTPS':'HTTP без шифрования'
   const grants=new Set(url?tabs.flatMap(t=>t.grants?.origin===url.origin?[...t.grants.kinds]:[]):[])
@@ -2554,7 +2622,16 @@ setInterval(()=>{
 },2000)
 function updateJob(event){
   const job=jobs.get(event.job)||{}
-  if(job.bytes!==event.bytes)job.changed=Date.now()
+  const now=Date.now()
+  if(event.paused!==undefined||event.saving||event.status)job.rate=0
+  if(event.bytes!==undefined&&job.bytes!==event.bytes){
+    if(job.changed&&now>job.changed&&event.bytes>job.bytes&&!job.paused){
+      const rate=(event.bytes-job.bytes)*1000/(now-job.changed)
+      job.rate=job.rate?job.rate*.75+rate*.25:rate
+    }
+    job.changed=now
+  }
+  if(event.paused===false)job.changed=now
   Object.assign(job,event)
   jobs.set(event.job,job)
   $('openDownloads').classList.toggle('downloading',[...jobs.values()].some(j=>!j.status))
@@ -2567,10 +2644,12 @@ function fileSize(bytes){
 }
 function progressLabel(job){
   const seconds=Math.floor((Date.now()-job.changed)/1000)
-  const status=job.status||(job.saving?'Сохранение на диск':
+  const speed=job.rate>0&&seconds<5&&!job.paused&&!job.saving&&!job.status
+    ?' · '+fileSize(job.rate)+'/с'+(job.total>job.bytes?' · осталось ≈ '+Math.ceil((job.total-job.bytes)/job.rate)+' с':''):''
+  const status=job.status||(job.paused?(job.interrupted?'Прервано':'На паузе'):job.saving?'Сохранение на диск':
     job.total>0&&job.bytes>=job.total?'Файл получен. Ожидание завершения загрузки':
     seconds>=20?'Нет данных '+seconds+' с. Проверьте сеть или отмените и повторите скачивание':'Загружается')
-  return status+' · '+fileSize(job.bytes||0)+(job.total>0&&!job.status?' из '+fileSize(job.total):'')
+  return status+' · '+fileSize(job.bytes||0)+(job.total>0&&!job.status?' из '+fileSize(job.total):'')+speed
 }
 function paintJobs(){
   const box=$('jobs')
@@ -2592,6 +2671,16 @@ function paintJobs(){
       text.append(progress)
     }
     row.append(text)
+    if(job.status&&job.status!=='Сохранено'&&job.retry){
+      row.append(button('Повторить','Заново открыть ссылку в новой вкладке',async()=>{
+        await create()
+        await navigate(job.retry)
+      }))
+    }
+    if(!job.status&&!job.saving){
+      const label=job.paused?'Продолжить':'Пауза'
+      row.append(button(label,label,()=>call(job.paused?'resumeDownload':'pauseDownload',id)))
+    }
     if(!job.status&&!job.saving)row.append(button('Отменить','Отменить загрузку',()=>call('cancelDownload',id),'close'))
     if(job.status==='Сохранено')row.append(button('Папка','Открыть папку',()=>call('folder',id),'folder'))
     box.append(row)
