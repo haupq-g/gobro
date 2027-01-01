@@ -631,7 +631,8 @@ body:has(#home.land){
   --raised:color-mix(in srgb,var(--skin) 18%,#28282d);--line:color-mix(in srgb,var(--skin) 22%,#303034);
   --hover:color-mix(in srgb,var(--skin) 14%,transparent);--edge:color-mix(in srgb,var(--skin) 56%,#19191a)
 }
-body:has(#home.land) .tab.active::before{background:var(--chrome);box-shadow:inset 0 2px var(--skin)}
+body:has(#home.land[data-dark-right]){--top:var(--dark-right)}
+body:has(#home.land) .tab.active::before{background:var(--chrome)}
 .tab.asleep .label,.tab.asleep i{opacity:.55}
 .tab.asleep .label:before{content:'Zz  ';font-size:11px;color:var(--focus)}
 #panes{height:32px;position:relative;display:grid;grid-template-columns:1fr 1fr;gap:4px;padding-inline:5px;background:var(--top)}
