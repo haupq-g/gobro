@@ -9,8 +9,8 @@ Object.assign(icons,{
   pulse:'M2 12H7L10 4L14 20L17 12H22',
   tasks:'M3 4H21V18H3ZM8 21H16M7 14V11M12 14V8M17 14V10'
 })
-Object.assign(glyphs,{toggleRail:'rail',powerOptions:'pulse',powerPanel:'pulse',browserThemes:'palette',
-  browserColors:'palette',taskManager:'tasks',splitPicker:'split',preferences:'edit',preferencesView:'edit'})
+Object.assign(glyphs,{toggleRail:'rail',powerOptions:'pulse',powerPanel:'pulse',
+  taskManager:'tasks',splitPicker:'split',preferences:'edit',preferencesView:'edit'})
 
 function paintPanes(){
   $('panes').hidden=!pair||video
@@ -96,25 +96,6 @@ function buildRail(){
   railItem('Скрыть панель','rail',()=> $('toggleRail').click())
 }
 
-const browserSkins={classic:['Графит','#bbbcc2'],hero:['Герой','#ebb575'],glacier:['Лёд','#74c9fc'],
-  groves:['Изумруд','#55e1ad'],orchid:['Аметист','#c29aff'],lava:['Лава','#ff8a69']}
-function applySkin(key){
-  if(!Object.hasOwn(browserSkins,key))key='classic'
-  document.body.dataset.skin=key
-  const hero=$('home').style.getPropertyValue('--hero-accent')
-  document.body.style.setProperty('--skin',key==='hero'&&hero||browserSkins[key][1])
-  for(const b of $('swatches').children)b.setAttribute('aria-pressed',String(b.dataset.skin===key))
-}
-for(const [key,[title,color]] of Object.entries(browserSkins)){
-  const swatch=button(title,title,()=>{
-    applySkin(key)
-    if(!privateMode)localStorage.setItem('browserSkin',key)
-  })
-  swatch.dataset.skin=key
-  swatch.style.setProperty('--sample',color)
-  $('swatches').append(swatch)
-}
-click('browserThemes',()=>dialog('browserColors','Темы браузера'))
 async function showTasks(){
   if(sheet.open)await dismiss()
   await call('taskManager',active?.url&&!active.error?active.id:tabs.find(t=>t.url)?.id||0)
@@ -181,13 +162,12 @@ function loadWorkspace(){
     if([...$('napDelay').options].some(o=>o.value===minutes))$('napDelay').value=minutes
   }
   showRail(!privateMode&&localStorage.getItem('rail')==='on')
-  applySkin(privateMode?'classic':localStorage.getItem('browserSkin'))
+  if(!privateMode)localStorage.removeItem('browserSkin')
   if(!powerTimer)powerTimer=setInterval(()=>{if(active)run(updatePower)},15000)
   run(updatePower)
 }
 window.addEventListener('storage',e=>{
   if(privateMode||!active)return
-  if(e.key==='browserSkin')applySkin(e.newValue)
   if(e.key==='rail')run(async()=>{showRail(e.newValue==='on');if(!sheet.open)await display(false)})
   if(['gameOn','detectGames','napDelay'].includes(e.key)){
     if(e.key==='napDelay')$('napDelay').value=e.newValue

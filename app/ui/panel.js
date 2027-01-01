@@ -1128,7 +1128,7 @@ function showPreferences(){
   for(const [category,items] of [
     ['Основные',[['launch','При запуске и восстановление вкладок'],['engine','Поисковая система'],['look','Вид новой вкладки и фон']]],
     ['Конфиденциальность',[['info','Разрешения и данные текущего сайта · камера, микрофон, уведомления, геопозиция'],['filtering','Блокировка рекламы и фильтрация запросов'],['cleanup','Очистка истории и сброс настроек'],['openTools','Менеджер паролей'],['openTransfer','Перенос паролей']]],
-    ['Окно и ресурсы',[['browserThemes','Темы браузера и цвета'],['toggleRail','Боковая панель'],['powerOptions','Производительность, спящие вкладки и игровой режим'],['taskManager','Диспетчер задач']]],
+    ['Окно и ресурсы',[['toggleRail','Боковая панель'],['powerOptions','Производительность, спящие вкладки и игровой режим'],['taskManager','Диспетчер задач']]],
     ['Сервис',[['transfers','Загрузки'],['about','О браузере и обновления']]]
   ]){
     const group=document.createElement('section')
@@ -1278,18 +1278,16 @@ function tintPortrait(source){
     rgb.forEach((v,k)=>sum[k]+=v*weight)
     palette.push('rgb('+rgb.join(',')+')')
   }
-  if(!palette.length&&backdrop===neutralTone)return
   const peak=Math.max(1,...sum)
   backdrop=palette.length?'rgb('+sum.map(v=>Math.round(16+6*v/peak)).join(',')+')':neutralTone
-  const root=$('home').style
-  root.setProperty('--tone',backdrop)
+  $('home').style.setProperty('--tone',backdrop)
+  const root=document.body.style
   // Use the same weighted portrait sample, with a bright floor for dark heroes.
   const low=Math.min(...sum), range=peak-low
   if(palette.length&&range>peak*.08){
     const accent=sum.map(v=>Math.round(115+130*(v-low)/range))
     root.setProperty('--hero-accent','rgb('+accent.join(',')+')')
   }else root.removeProperty('--hero-accent')
-  if(document.body.dataset.skin==='hero')applySkin('hero')
   resizePortrait()
 }
 let portraitTone=neutralTone
@@ -2090,7 +2088,7 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   await windowState()
   icon($('tabSearch'),'search')
   icon($('homeBooks'),'book')
-  for(const el of document.querySelectorAll('#sheet button:not([data-skin]):not([data-color]):not([data-mode]):not([data-pane]),#retry,#incognito')){
+  for(const el of document.querySelectorAll('#sheet button:not([data-color]):not([data-mode]):not([data-pane]),#retry,#incognito')){
     const name=el.id?glyphs[el.id]:el.closest('#provider,#groupForm')?'check':'save'
     if(name)icon(el,name,true)
   }

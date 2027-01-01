@@ -10,10 +10,15 @@ def workspace():
     js("run(()=>create());true")
     wait('active.id===2')
     s.goto(base+'/second',2)
-    js("$('browserThemes').click();true")
-    wait("!$('browserColors').hidden")
-    js("$('swatches').children[2].click();true")
-    wait("document.body.dataset.skin==='glacier'")
+    assert js("!$('browserThemes')&&!$('swatches')")
+    js("localStorage.setItem('browserSkin','glacier');loadWorkspace();true")
+    assert js("!localStorage.getItem('browserSkin')")
+    for color in ['#ff0000','#0000ff']:
+        js("(()=>{const c=document.createElement('canvas'),ctx=c.getContext('2d');ctx.fillStyle='"+color+"';ctx.fillRect(0,0,c.width,c.height);tintPortrait(c)})();true")
+        assert js("getComputedStyle(document.body).getPropertyValue('--accent')===getComputedStyle($('home')).getPropertyValue('--accent')")
+        tone=js("getComputedStyle(document.querySelector('header')).backgroundColor")
+        if color=='#ff0000':first=tone
+        else:assert tone!=first
     js("$('toggleRail').click();true")
     wait("!sheet.open&&!$('rail').hidden")
     js("$('splitPages').click();true")
