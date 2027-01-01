@@ -93,7 +93,7 @@ fn address(s:&str)->Result<String>{
 pub fn visit(db:&Connection,url:&str,title:&str)->Result<()>{
     let mut page=Url::parse(&address(url)?)?;
     page.set_fragment(None);
-    if page.query_pairs().any(|(key,_)|matches!(key.to_ascii_lowercase().as_str(),
+    if page.host_str()==Some("translate.google.com")||page.query_pairs().any(|(key,_)|matches!(key.to_ascii_lowercase().as_str(),
         "token"|"access_token"|"id_token"|"refresh_token"|"auth"|"code"|"key"|"api_key"|"password"|"signature"|"sig"|"x-amz-signature")){
         page.set_query(None);
     }
@@ -105,8 +105,53 @@ pub fn command(db:&Connection,action:&str,id:u32,v:&Value)->Result<Value>{
     let field=|key:&str|v[key].as_str().ok_or("Недопустимое поле");
     match action{
         "startup"=>return startup(db),
+        "importPages"=>{
+            let rows=v["rows"].as_array().filter(|a|!a.is_empty()&&a.len()<=50000).ok_or("Выберите от 1 до 50 000 записей")?;
+            let history=v["history"]==true;
+            let tx=db.unchecked_transaction()?;
+            let mut seen=std::collections::HashSet::new();
+            let sql=if history{"SELECT url FROM visits"}else{"SELECT url FROM items WHERE kind='book'"};
+            for url in tx.prepare(sql)?.query_map([],|r|r.get::<_,String>(0))?{seen.insert(url?);}
+            let mut added=0;
+            for row in rows{
+                let Ok(mut url)=Url::parse(row["url"].as_str().unwrap_or_default()) else{continue};
+                if !data::allowed(&url)||url.as_str().len()>8192{continue}
+                if history{url.set_query(None);url.set_fragment(None);}
+                if !seen.insert(url.to_string()){continue}
+                let title=row["title"].as_str().filter(|s|!s.trim().is_empty()).unwrap_or(url.as_str()).chars().take(256).collect::<String>();
+                if history{
+                    let stamp=row["stamp"].as_i64().filter(|s|*s>0&&*s<32503680000);
+                    tx.execute("INSERT INTO visits(url,title,stamp) VALUES(?,?,coalesce(?,unixepoch()))",params![url.as_str(),title,stamp])?;
+                }else{tx.execute("INSERT INTO items(kind,title,url) VALUES('book',?,?)",params![title,url.as_str()])?;}
+                added+=1;
+            }
+            tx.commit()?;
+            return Ok(json!(added))
+        }
         "options"=>save(db,"options",&pref(v)?)?,
-        "session"=>save(db,"session",&snapshot(v)?)?,
+        "session"=>save(db,"session",&session(v)?)?,
+        "saveSet"|"removeSet"|"listSets"=>{
+            if action!="listSets"{
+                let name=field("name")?.trim();
+                if name.is_empty()||name.chars().count()>60||name.chars().any(char::is_control){return Err("Проверьте название набора".into())}
+                let key=format!("set:{name}");
+                if action=="removeSet"{db.execute("DELETE FROM state WHERE name=?",[key])?;}
+                else{
+                    let set=session(&v["session"])?;
+                    if db.execute("INSERT OR IGNORE INTO state(name,value) VALUES(?,?)",params![key,set.to_string()])?==0{
+                        return Err("Набор с таким названием уже есть".into())
+                    }
+                }
+            }
+            let mut list=Vec::new();
+            let mut q=db.prepare("SELECT substr(name,5),value FROM state WHERE name GLOB 'set:*' ORDER BY name")?;
+            let mut rows=q.query([])?;
+            while let Some(row)=rows.next()?{
+                let data=serde_json::from_str(row.get_ref(1)?.as_str()?)?;
+                list.push(json!({"name":row.get::<_,String>(0)?,"session":session(&data)?}));
+            }
+            return Ok(json!(list))
+        }
         "frequent"=>{
             let mut query=db.prepare("SELECT url FROM visits ORDER BY id DESC")?;
             let mut rows=query.query([])?;
@@ -190,7 +235,30 @@ pub(crate) fn snapshot(v:&Value)->Result<Value>{
         if !valid{return Err("Неверные группы вкладок".into())}
         result["groups"]=groups.clone();
     }
+    if let Some(locks)=v.get("locks"){
+        if !locks.as_array().is_some_and(|a|a.len()==tabs.len()&&a.iter().all(Value::is_boolean)){
+            return Err("Неверная защита вкладок".into())
+        }
+        result["locks"]=locks.clone();
+    }
+    if let Some(pair)=v.get("pair"){
+        if !pair.as_array().is_some_and(|a|a.len()==2&&a[0]!=a[1]&&a.contains(&v["active"])&&
+            a.iter().all(|i|i.as_u64().is_some_and(|i|i<tabs.len() as u64&&!urls[i as usize].is_empty()))){
+            return Err("Неверная пара вкладок".into())
+        }
+        result["pair"]=pair.clone();
+        if let Some(width)=v["dock"].as_u64(){result["dock"]=json!(width.clamp(180,720));}
+    }
     Ok(result)
+}
+fn session(v:&Value)->Result<Value>{
+    let mut first=snapshot(v)?;
+    if let Some(extra)=v.get("extra"){
+        let windows=extra.as_array().ok_or("Недопустимый список окон")?;
+        if windows.len()>31{return Err("Можно восстановить до 32 окон".into())}
+        first["extra"]=Value::Array(windows.iter().map(snapshot).collect::<Result<_>>()?);
+    }
+    Ok(first)
 }
 fn pref(v:&Value)->Result<Value>{
     match v["mode"].as_str(){
@@ -214,7 +282,7 @@ fn startup(db:&Connection)->Result<Value>{
     let last=read("session")?;
     save(db,"dirty",&json!(true))?;
     let startup=pref(&options);
-    let restored=last.as_ref().map(snapshot).transpose();
+    let restored=last.as_ref().map(session).transpose();
     if startup.is_err()||restored.is_err(){
         return Ok(json!({"options":{"mode":"new"},"damaged":true}))
     }
@@ -222,6 +290,10 @@ fn startup(db:&Connection)->Result<Value>{
 }
 #[test]
 fn session_validation()->Result<()>{
+    let pair=json!({"tabs":["https://a.test/","https://b.test/"],"active":1,"pair":[0,1],"locks":[true,false],"extra":[{"tabs":[""],"active":0}]});
+    assert_eq!(session(&pair)?,pair);
+    assert!(session(&json!({"tabs":[""],"active":0,"pair":[0,0]})).is_err());
+    assert!(session(&json!({"tabs":[""],"active":0,"extra":[{"tabs":["file:///"],"active":0}]})).is_err());
     let grouped=json!({"tabs":["https://a.test/",""],"active":0,"pins":1,"groups":["Дом",""]});
     assert_eq!(snapshot(&grouped)?,grouped);
     for bad in [json!({"tabs":[""],"active":0,"pins":2}),json!({"tabs":[""],"active":0,"groups":[]}),json!({"tabs":[""],"active":0,"groups":["x\ny"]})]{
@@ -234,6 +306,13 @@ fn session_validation()->Result<()>{
     }
     let db=Connection::open_in_memory()?;
     db.execute_batch(LIBRARY)?;
+    let set=json!({"name":"Работа","session":pair});
+    assert_eq!(command(&db,"saveSet",0,&set)?[0],set);
+    assert!(command(&db,"saveSet",0,&set).is_err());
+    assert_eq!(command(&db,"removeSet",0,&set)?,json!([]));
+    db.execute_batch(HISTORY)?;
+    visit(&db,"https://translate.google.com/?text=secret&tl=ru","Translate")?;
+    assert_eq!(command(&db,"history",0,&json!({"query":"secret"}))?,json!([]));
     save(&db,"session",&snapshot(&valid)?)?;
     db.execute_batch("PRAGMA query_only=ON")?;
     assert!(save(&db,"session",&Value::Null).is_err());

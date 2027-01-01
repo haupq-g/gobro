@@ -51,6 +51,7 @@ function advanceParticle(p,dt,edge,mode){
   return p.y<innerHeight+16&&p.x>-24&&p.x<innerWidth+24
 }
 function drawWeather(now){
+  if(now-lastWeather<1000/frameRate-2){weatherFrame=requestAnimationFrame(drawWeather);return}
   const mode=weather.value,[density,speed,colors]=seasons[mode]
   const dt=lastWeather?(now-lastWeather)/1000:0
   lastWeather=now
@@ -71,7 +72,7 @@ function drawWeather(now){
   air.rect(0,top,innerWidth,innerHeight)
   if(edge)air.rect(edge.left,edge.top,edge.width,edge.height)
   air.clip('evenodd')
-  const count=Math.ceil(density*Math.min(2,(innerWidth-left)*innerHeight/900000))
+  const count=Math.ceil(density*weatherStrength*Math.min(2,(innerWidth-left)*innerHeight/900000))
   const initial=!flakes.length
   while(flakes.length<count){
     const x=left+Math.random()*(innerWidth-left)

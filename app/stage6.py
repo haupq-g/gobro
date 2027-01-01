@@ -133,14 +133,22 @@ def private():
 def main():
     global root
     for test in sys.argv[1:]:
-        with tempfile.TemporaryDirectory(prefix='gobro6-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='gobro6-',delete=False) as tmp:
             root=Path(tmp)
             hits.clear()
             try:
                 globals()[test]()
             finally:
                 for name in list(windows):close(name)
-                time.sleep(5)
+                # WebView2 can hold BrowserMetrics open after the window exits.
+                import shutil
+                for attempt in range(31):
+                    try:
+                        shutil.rmtree(root)
+                        break
+                    except PermissionError:
+                        if attempt==30:raise
+                        time.sleep(.5)
 
 def goto(url,id=1):
     js(f"run(()=>navigate('{url}'));true")

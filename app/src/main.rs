@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions),windows_subsystem="windows")]
 mod data;
+mod filters;
 mod policy;
 mod links;
 mod store;
@@ -26,7 +27,8 @@ static NEXT_TAB:AtomicU32=AtomicU32::new(1);
 static SPARE:AtomicU32=AtomicU32::new(0);
 static NEXT_WINDOW:AtomicU32=AtomicU32::new(1);
 #[derive(Default)]
-struct WindowState { active:u32, second:u32, right:bool, rail:bool, hints:u32, video:bool, prepared:bool }
+struct WindowState { active:u32, second:u32, right:bool, rail:bool, hints:u32, video:bool, prepared:bool,
+    session:Option<Value>, locked:bool, dock:u32, vertical:bool }
 thread_local! {
     static WINDOWS:std::cell::RefCell<std::collections::HashMap<String,WindowState>>=Default::default();
 }
@@ -64,9 +66,10 @@ fn layout(w:&tauri::Window,size:PhysicalSize<u32>)->tauri::Result<()>{
     let px=|n:u32|(n as f64*scale).round() as u32;
     let y=if video{0}else{px(88+hints+if second!=0{32}else{0})};
     let edge=if video||w.is_maximized()?||w.is_fullscreen()?{0}else{px(5)};
-    let start=if rail&&!video{px(52)}else{edge};
+    let start=if !video&&state(w,|s|s.vertical){px(if rail{232}else{180})}else if rail&&!video{px(52)}else{edge};
     let end=size.width.saturating_sub(edge);
-    let mid=(start+end)/2;
+    let dock=state(w,|s|s.dock);
+    let mid=if dock==0{(start+end)/2}else{(start+px(dock+2)).min(end.saturating_sub(px(202))).max(start)};
     for id in [active,second]{
         if id==0{continue}
         let Some(v)=w.get_webview(&format!("site{id}")).filter(|v|v.window()==*w) else{continue};
@@ -122,7 +125,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             }else{
                 let mut settings=data::load(&dir).map_err(|_|"Не удалось прочитать настройки")?;
                 match category{
-                    "hosts"=>{settings.rules.hosts.clear();settings.rules.ads=false;settings.rules.enabled=false;}
+                    "hosts"=>{settings.rules=data::Rules{exceptions:settings.rules.exceptions,..Default::default()};}
                     "exceptions"=>settings.rules.exceptions.clear(),
                     "appearance"=>{settings.hidden.clear();settings.frequent=false;}
                     _=>return Err("Выберите категорию".into())
@@ -132,11 +135,17 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             }
             send(app,0,json!({"reset":category}));
         }
-        "nextTab"=>return Ok(json!(NEXT_TAB.fetch_add(1,SeqCst))),
+        "nextTab"=>return Ok(json!(NEXT_TAB.fetch_add(id.clamp(1,100),SeqCst))),
+        "protect"=>state(&w,|s|s.locked=value==true),
+        "restoreWindow" if !private=>{
+            let snapshot=store::snapshot(&value)?;
+            let dest=browser_window(app,NEXT_WINDOW.fetch_add(1,SeqCst),None,Some(snapshot))?;
+            dest.show()?;
+        }
         "prepare" if SPARE.load(SeqCst)==0=>{
             let n=NEXT_WINDOW.fetch_add(1,SeqCst);
             SPARE.store(n,SeqCst);
-            if let Err(e)=browser_window(app,n,None){
+            if let Err(e)=browser_window(app,n,None,None){
                 SPARE.store(0,SeqCst);
                 return Err(e)
             }
@@ -150,7 +159,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 SPARE.store(0,SeqCst);
                 deliver(&panel,id,&json!({"destination":target.label()}))?;
             }else{
-                browser_window(app,NEXT_WINDOW.fetch_add(1,SeqCst),Some((panel.label(),id)))?;
+                browser_window(app,NEXT_WINDOW.fetch_add(1,SeqCst),Some((panel.label(),id)),None)?;
             }
         }
         "ready" if id>0=>{
@@ -191,7 +200,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             if joining&&value["held"]==true&&value["only"]==true
                 &&let Some(n)=panel.label().strip_prefix("panel").and_then(|s|s.parse::<u32>().ok())
                 &&SPARE.compare_exchange(0,n,SeqCst,SeqCst).is_ok(){
-                state(&w,|s|s.prepared=true);
+                state(&w,|s|{s.prepared=true;s.session=None;s.locked=false});
                 w.hide()?;
                 return Ok(json!(true))
             }
@@ -214,7 +223,26 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "quickSearch"=>return Ok(json!(data::quick_search(&value)?)),
         "resolve" if private=>return Ok(json!(data::resolve(text()?,data::BRAVE)?)),
         "save" if private=>return Err("В приватном окне настройки не сохраняются".into()),
-        "startup"|"options"|"session"|"history"|"frequent"|"forget"|"items"|"put"|"delete"|"toggle"=>{
+        "session"|"saveSet"|"removeSet"|"listSets" if !private=>{
+            let mut input=value;
+            if action=="session"||action=="saveSet"{
+                let mut snapshot=store::snapshot(if action=="session"{&input}else{&input["session"]})?;
+                state(&w,|s|s.session=Some(snapshot.clone()));
+                let mut windows=app.windows().into_values().filter(|v|v==&w||v.is_visible().unwrap_or(false)).collect::<Vec<_>>();
+                windows.sort_by_key(|v|v.label().trim_start_matches("main").parse::<u32>().unwrap_or(0));
+                if action=="session"||input["single"]!=true{
+                    let mut snapshots=windows.iter().filter_map(|v|state(v,|s|s.session.clone()));
+                    if let Some(first)=snapshots.next(){snapshot=first}
+                    let extra=snapshots.collect::<Vec<_>>();
+                    if !extra.is_empty(){snapshot["extra"]=Value::Array(extra);}
+                }
+                if action=="session"{input=snapshot}else{input["session"]=snapshot}
+            }
+            let db=app.try_state::<Database>().ok_or("Локальная база недоступна")?;
+            let db=db.lock().map_err(|_|"Ошибка базы")?;
+            return store::command(&db,action,id,&input)
+        }
+        "startup"|"options"|"history"|"frequent"|"forget"|"items"|"put"|"delete"|"toggle"=>{
             let db=app.try_state::<Database>().ok_or("Локальная база недоступна")?;
             let db=db.lock().map_err(|_|"Ошибка базы")?;
             return store::command(&db,action,id,&value)
@@ -267,7 +295,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         }
         "download"=>downloads::choose(app,id,&value)?,
         "pauseDownload"|"resumeDownload"=>downloads::control(id,action=="pauseDownload")?,
-        "cancelDownload"=>downloads::cancel(id)?,
+        "cancelDownload"=>downloads::cancel(app,id)?,
         "folder"=>downloads::folder(id)?,
         "downloadFolders"=>return Ok(json!([
             ("Загрузки",app.path().download_dir().ok()),
@@ -286,7 +314,14 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 w.add_child(b,PhysicalPosition::new(-5,-5),PhysicalSize::new(1,1))?.hide()?;
             }
         }
-        "gameRunning"=>return Ok(json!(native::game_running()?)),
+        "gameRunning"=>return Ok(json!(native::game_running(&value)?)),
+        "resources"=>return native::resources().map_err(Into::into),
+        "historyOwner"=>return Ok(json!(app.windows().into_values().filter(|v|v.label().starts_with("main")&&v.is_visible().unwrap_or(false)).min_by_key(|v|v.label().to_string()).is_some_and(|v|v==w))),
+        "siteStyle"=>{
+            let origin=value["origin"].as_str().ok_or("Не указан сайт")?;
+            let script=format!("({})({}, {}, {}, {})",include_str!("reading.js"),json!(origin),value["reader"]==true,value["dark"]==true,value["size"].as_u64().unwrap_or(100).clamp(70,200));
+            view()?.eval(script)?;
+        }
         "taskManager"|"sleepTab"|"wakeTab"=>{
             if action=="sleepTab"&&(downloads::running(id)||state(&w,|s|id==s.active||id==s.second)){
                 return Ok(json!(false))
@@ -303,7 +338,7 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
         "show"=>{
             let target=if id==0{None}else{Some(view()?)};
             let second=value["second"].as_u64().unwrap_or(0) as u32;
-            let other=if second!=0&&second!=id&&id!=0{
+            let other=if second!=0&&second!=id&&(id!=0||value["dock"].as_u64().unwrap_or(0)>0){
                 Some(app.get_webview(&format!("site{second}")).filter(|v|v.window()==w).ok_or("Вкладка закрыта")?)
             }else{None};
             let second=if other.is_some(){second}else{0};
@@ -313,6 +348,8 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 s.second=second;
                 s.right=value["right"]==true;
                 s.rail=value["rail"]==true;
+                s.vertical=value["vertical"]==true;
+                s.dock=value["dock"].as_u64().unwrap_or(0).min(720) as u32;
                 old
             });
             if old[0]!=id{login_picker::hide(panel.label())}
@@ -329,6 +366,25 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 v.show()?;
                 if focus{v.set_focus()?}
             }else if focus{panel.set_focus()?}
+        }
+        "dockWidth"=>{
+            state(&w,|s|s.dock=id.clamp(180,720));
+            layout(&w,w.inner_size()?)?;
+        }
+        "peek"=>{
+            let name=format!("peek{}",w.label());
+            if let Some(old)=app.get_webview(&name){old.close()?}
+            if id==0{return Ok(Value::Null)}
+            let x=value["x"].as_f64().unwrap_or_default();
+            let mut url=tauri::Url::parse(PANEL)?;
+            url.set_path("/peek.html");
+            let b=webview(name,url.clone())
+                .data_directory(dir.join(if private{"PrivatePanel"}else{"Panel"}))
+                .incognito(private)
+                .on_navigation(move|u|u==&url)
+                .on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny)
+                .initialization_script(format!("window.preview={value};window.gobroEdited=false"));
+            w.add_child(b,tauri::LogicalPosition::new(x,41.),tauri::LogicalSize::new(252.,if value["image"].is_string(){185.}else{58.}))?;
         }
         "hintHeight"=>{
             state(&w,|s|s.hints=id.min(454));
@@ -491,6 +547,96 @@ async fn menu_preview(webview:Webview,id:u32)->std::result::Result<tauri::ipc::R
 }
 #[tauri::command]
 async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result::Result<Value,String>{
+    if matches!(action.as_str(),"importPages"|"capturePage"|"savePicture"){
+        if !trusted(&webview){return Err("Нет доступа".into())}
+        return tauri::async_runtime::spawn_blocking(move||->std::result::Result<Value,String>{
+            if action=="importPages"{
+                if PRIVATE.load(SeqCst){return Err("Недоступно в приватном окне".into())}
+                let db=webview.try_state::<Database>().ok_or("База недоступна")?;
+                let db=db.lock().map_err(|_|"Ошибка базы")?;
+                return store::command(&db,&action,id,&value).map_err(|e|e.to_string())
+            }
+            if action=="savePicture"{
+                use base64::prelude::*;
+                use std::io::Write;
+                let bytes=BASE64_STANDARD.decode(value["data"].as_str().unwrap_or_default()).map_err(|_|"Ошибка PNG")?;
+                if !bytes.starts_with(b"\x89PNG\r\n\x1a\n")||bytes.len()>48000000{return Err("Проверьте размер PNG".into())}
+                let name=format!("Gobro-{}.png",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis());
+                let path=downloads::destination(value["dir"].as_str().unwrap_or_default(),&name,"png",&webview.state::<PathBuf>()).map_err(|e|e.to_string())?;
+                std::fs::File::create_new(&path).and_then(|mut f|f.write_all(&bytes)).map_err(|e|e.to_string())?;
+                return Ok(json!(name))
+            }
+            let w=webview.window();
+            let site=w.get_webview(&format!("site{id}")).filter(|v|v.window()==w).ok_or("Нет страницы")?;
+            let (tx,rx)=std::sync::mpsc::channel();
+            site.with_webview(move|wv|unsafe{
+                if let Ok(core)=wv.controller().CoreWebView2(){
+                    let params=json!({"format":"png","captureBeyondViewport":value==true,"fromSurface":true});
+                    let _=core.CallDevToolsProtocolMethod(&HSTRING::from("Page.captureScreenshot"),&HSTRING::from(params.to_string()),
+                        &webview2_com::CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move|hr,result|{
+                            if hr.is_ok()&&result.len()<64000000&&let Ok(mut v)=serde_json::from_str::<Value>(&result){let _=tx.send(v["data"].take());}
+                            Ok(())
+                        })));
+                }
+            }).map_err(|e|e.to_string())?;
+            rx.recv_timeout(std::time::Duration::from_secs(12)).map_err(|_|"Не удалось получить снимок".into())
+        }).await.map_err(|_|"Ошибка обработки")?
+    }
+    if action=="refreshFilters"{
+        if PRIVATE.load(SeqCst)||!trusted(&webview){return Err("Нет доступа".into())}
+        return tauri::async_runtime::spawn_blocking(move||{
+            let dir=webview.state::<PathBuf>();
+            if !data::load(&dir).is_ok_and(|s|s.rules.automatic){return Err("Обновление выключено".into())}
+            filters::refresh(&dir).map_err(|e|e.to_string())
+        }).await.map_err(|_|"Не удалось обновить фильтры")?
+    }
+    if matches!(action.as_str(),"selection"|"translateHere"|"translationState"|"language"|"canDiscard"|"levels"|"pip"|"adjust"){
+        if !trusted(&webview)||id==0{return Err("Нет доступа".into())}
+        let w=webview.window();
+        let site=w.get_webview(&format!("site{id}")).filter(|v|v.window()==w).ok_or("Вкладка закрыта")?;
+        let script=match action.as_str(){
+            "canDiscard"=>{
+                if downloads::running(id){return Ok(json!(false))}
+                "window.gobroEdited===false&&!document.querySelector('iframe,frame')&&![...document.querySelectorAll('audio,video')].some(m=>!m.paused)".to_string()
+            }
+            "selection"=>"getSelection()?.toString().slice(0,4000)||''".to_string(),
+            "language"=>include_str!("language.js").to_string(),
+            "translationState"=>"window.gobroTranslation?.state||'original'".to_string(),
+            "translateHere"=>{
+                if !value.as_str().is_some_and(|s|s=="restore"||(2..=3).contains(&s.len())&&s.bytes().all(|b|b.is_ascii_lowercase())){
+                    return Err("Неизвестный язык".into())
+                }
+                format!("({})({value})",include_str!("translate.js"))
+            }
+            "levels"=>"(()=>{const a=[...document.querySelectorAll('audio,video')],m=a.find(m=>!m.paused)||a[0];return m?[m.volume,m.playbackRate,!!document.pictureInPictureElement]:null})()".to_string(),
+            "adjust"=>{
+                let key=match value["key"].as_str(){Some("volume")=>"volume",Some("rate")=>"playbackRate",_=>return Err("Проверьте параметр".into())};
+                let n=value["n"].as_f64().ok_or("Не задано значение")?;
+                if !(if key=="volume"{0.0..=1.0}else{0.25..=4.0}).contains(&n){return Err("Значение вне диапазона".into())}
+                format!("({})('{key}',{n})",include_str!("adjust.js"))
+            }
+            _=>{
+                use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
+                let (tx,rx)=std::sync::mpsc::channel();
+                site.with_webview(move|wv|unsafe{
+                    let params=json!({"expression":include_str!("pip.js"),"userGesture":true,"awaitPromise":true,"returnByValue":true});
+                    if let Ok(core)=wv.controller().CoreWebView2(){
+                        let _=core.CallDevToolsProtocolMethod(&HSTRING::from("Runtime.evaluate"),&HSTRING::from(params.to_string()),
+                            &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move|hr,result|{
+                                let v=serde_json::from_str::<Value>(&result).unwrap_or_default();
+                                let _=tx.send(hr.is_ok()&&v["result"]["value"]==true);
+                                Ok(())
+                            })));
+                    }
+                }).map_err(|e|e.to_string())?;
+                return Ok(json!(rx.recv_timeout(std::time::Duration::from_secs(3)).unwrap_or(false)))
+            }
+        };
+        let (tx,rx)=std::sync::mpsc::channel();
+        site.eval_with_callback(script,move|result|{let _=tx.send(result);}).map_err(|e|e.to_string())?;
+        let result=rx.recv_timeout(std::time::Duration::from_secs(2)).map_err(|_|"Страница не ответила")?;
+        return serde_json::from_str(&result).map_err(|_|"Страница не ответила".into())
+    }
     if action=="portraits"{
         if !trusted(&webview){return Err("Нет доступа".into())}
         return tauri::async_runtime::spawn_blocking(||json!(data::portraits()))
@@ -527,19 +673,28 @@ async fn control(webview:Webview,action:String,id:u32,value:Value)->std::result:
     }).map_err(|e|e.to_string())?;
     rx.recv().map_err(|e|e.to_string())?
 }
-fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri::Window>{
+fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>,snapshot:Option<Value>)->Result<tauri::Window>{
     let dir=app.state::<PathBuf>();
     let private=PRIVATE.load(SeqCst);
     let suffix=if n==0{String::new()}else{n.to_string()};
     let w=tauri::window::WindowBuilder::new(app,format!("main{suffix}")).visible(n==0).focused(n==0).title(if private{"gobro · Приватное окно"}else{"gobro"}).decorations(false).inner_size(1140.,740.).min_inner_size(500.,390.).build()?;
+    use windows::Win32::Globalization::{GetUserDefaultUILanguage,LCIDToLocaleName};
+    let mut locale=[0u16;85];
+    // SAFETY: LCIDToLocaleName receives the length of the writable buffer.
+    let len=unsafe{LCIDToLocaleName(GetUserDefaultUILanguage().into(),Some(&mut locale),0)};
+    let language=String::from_utf16_lossy(&locale[..len.saturating_sub(1).max(0) as usize]);
     let b=webview(panel_name(&w),PANEL.parse()?)
+        .initialization_script(format!("window.systemLanguage={}",json!(language)))
         .data_directory(dir.join(if private{"PrivatePanel"}else{"Panel"}))
         .incognito(private)
         .disable_drag_drop_handler()
         .on_navigation(|u|u.as_str()==PANEL)
         .on_download(|_,_|false)
         .on_new_window(|_,_|tauri::webview::NewWindowResponse::Deny);
-    let b=if let Some((from,id))=source{
+    let b=if let Some(snapshot)=snapshot{
+        state(&w,|s|s.session=Some(snapshot.clone()));
+        b.initialization_script(format!("window.restored={snapshot}"))
+    }else if let Some((from,id))=source{
         b.initialization_script(format!("window.detachedFrom={};window.detachedTab={id}",json!(from)))
     }else if n!=0{b.initialization_script("window.spare=true")}else{b};
     let panel=w.add_child(b,PhysicalPosition::new(0,0),w.inner_size()?)?;
@@ -564,6 +719,13 @@ fn browser_window(app:&AppHandle,n:u32,source:Option<(&str,u32)>)->Result<tauri:
     w.on_window_event(move|event|match event{
         tauri::WindowEvent::Resized(size)=>{let _=layout(&win,*size);}
         tauri::WindowEvent::CloseRequested{api,..}=>{
+            if state(&win,|s|s.locked){
+                use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_YESNO,MB_DEFBUTTON2,MB_ICONWARNING,IDYES};
+                if unsafe{MessageBoxW(win.hwnd().ok(),&HSTRING::from("В окне есть защищённые вкладки. Закрыть окно?"),&HSTRING::from("Gobro"),MB_YESNO|MB_DEFBUTTON2|MB_ICONWARNING)}!=IDYES{
+                    api.prevent_close();
+                    return
+                }
+            }
             let views=win.webviews();
             if views.iter().any(|v|v.label().strip_prefix("site").and_then(|n|n.parse().ok()).is_some_and(downloads::running)){
                 use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW,MB_YESNO,MB_DEFBUTTON2,MB_ICONWARNING,IDYES};
@@ -669,7 +831,7 @@ fn main(){
             if let Ok(db)=store::open(&dir){app.manage(Database::new(db));}
         }
         app.manage(dir.clone());
-        let w=browser_window(app.handle(),0,None)?;
+        let w=browser_window(app.handle(),0,None,None)?;
         if !cfg!(debug_assertions) && !private && !updating && std::env::var_os("GOBRO_QA_ID").is_none(){
             if let Err(e)=links::offer_default(w.hwnd()?,&dir){eprintln!("Gobro default browser: {e}")}
         }

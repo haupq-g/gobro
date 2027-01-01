@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id)
 const call = (action,id=0,value=null) => window.__TAURI_INTERNALS__.invoke('control',{action,id,value})
 const tabs = [], sheet = $('sheet'), address = $('address')
-let settings={hidden:[],links:[],search:'',rules:{enabled:false,hosts:[],exceptions:[]}}, active, full=false, video=false
+let settings={hidden:[],links:[],search:'',rules:{ads:true,enabled:false,hosts:[],exceptions:[]}}, active, full=false, video=false
 document.addEventListener('contextmenu',e=>{
   if(!e.target.matches('input,textarea')&&!e.target.isContentEditable)e.preventDefault()
 })
@@ -131,7 +131,14 @@ function updatePlayer(){
   icon($('toggleTrack'),music.playing?'pause':'play')
 }
 function draw(t){
-  t.node.classList.toggle('asleep',!!t.asleep)
+  t.node.classList.toggle('asleep',!!t.asleep||!!t.lazy)
+  if(t.node.classList.contains('locked')!==!!t.locked){
+    t.node.classList.toggle('locked',!!t.locked)
+    const close=t.node.querySelector('.closeTab')
+    close.title=t.locked?'Вкладка защищена':'Закрыть вкладку'
+    close.setAttribute('aria-label',close.title)
+    icon(close,t.locked?'padlock':'close')
+  }
   if(pair?.includes(t))paintPanes()
   const title=t.title||t.url||'Новая вкладка'
   t.name.textContent=title
@@ -140,8 +147,7 @@ function draw(t){
   t.badge.hidden=!t.group||!!t.pinned
   t.sound.hidden=!t.muted&&!t.playing
   if(!t.sound.hidden)icon(t.sound,t.muted?'muted':'playing')
-  t.select.title=[t.asleep&&'Спит',t.pinned&&'Закреплена',t.group,title,t.muted?'Без звука':t.playing&&'Воспроизведение'].filter(Boolean).join(' · ')
-  t.select.setAttribute('aria-label',t.select.title)
+  t.select.setAttribute('aria-label',[t.lazy&&'Загрузится при выборе',t.asleep&&'Спит',t.locked&&'Защищена',t.pinned&&'Закреплена',t.group,title,t.muted?'Без звука':t.playing&&'Воспроизведение'].filter(Boolean).join(' · '))
   const origin=t.url?new URL(t.url).origin:''
   const source=favicons[origin]||''
   t.icon.dataset.origin=origin
@@ -151,6 +157,7 @@ function draw(t){
     if(source)siteImage(t.icon,source)
   }
   t.icon.className=t.busy?'busy':''
+  if(vertical)verticalList()
   updatePlayer()
   if(t!==active)return
   loginHint()
@@ -162,6 +169,7 @@ function draw(t){
   $('back').disabled=!t.back
   $('forward').disabled=!t.forward
   $('reload').disabled=!t.url
+  paintTranslation(t)
   icon($('reload'),t.busy?'close':'reload')
   $('reload').title=t.busy?'Остановить':'Обновить'
   $('reload').setAttribute('aria-label',$('reload').title)
@@ -172,13 +180,18 @@ function draw(t){
 }
 async function display(focus=true){
   const t=active
+  await loadTab(t)
+  if(pair&&dock&&t!==pair[0])pair[1]=t
+  if(pair?.includes(t))for(const tab of pair)if(tabs.includes(tab))await loadTab(tab)
   draw(t)
-  if(pair&&(!pair.includes(t)||pair.some(tab=>!tabs.includes(tab)||!tab.url||tab.error)))pair=null
+  if(pair&&(!pair.includes(t)||pair.some(tab=>!tabs.includes(tab)||tab.error||!tab.url&&!(dock&&tab===t&&tab===pair[1]))))pair=null
+  if(!pair)dock=0
   paintPanes()
   const other=!video&&pair?.find(tab=>tab!==t)
   await wakeTab(t)
   if(other)await wakeTab(other)
-  await call('show',t.url&&!t.error?t.id:0,{focus,second:other?.id||0,right:pair?.[1]===t,rail:!$('rail').hidden})
+  verticalList()
+  await call('show',t.url&&!t.error?t.id:0,{focus,second:other?.id||0,right:pair?.[1]===t,rail:!$('rail').hidden,dock,vertical})
   placeRail()
 }
 async function fullscreen(windowMode,elementMode){
@@ -188,6 +201,9 @@ async function fullscreen(windowMode,elementMode){
   if(active&&!sheet.open)await display(false)
 }
 async function dismiss(restore=true){
+  clearInterval(monitor)
+  if(!$('imageView').hidden&&sheet.open)shot.width=1
+  $('selectedText').value=''
   if(asking){
     await call('download',asking)
     asking=0
@@ -217,11 +233,15 @@ function omnibox(){
   return active.url||$('field').hidden?address:$('query')
 }
 async function choose(t,focus=true){
+  hidePeek()
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
   if(video&&t!==active)await fullscreen(full,false)
   closeHints()
-  if(active&&active!==t)active.lastUsed=Date.now()
+  if(active&&active!==t){
+    active.lastUsed=Date.now()
+    if(tabs.includes(active)&&active.url&&!sheet.open&&!pair?.includes(t)&&!gaming)thumbnail(active)
+  }
   active=t
   for(const tab of tabs){
     tab.node.classList.toggle('active',tab===t)
@@ -378,7 +398,7 @@ function shiftForTransfer(change){
     if(dx)node.animate([{translate:dx+'px',offset:0}],{duration:130,easing:'ease-out'})
   }
 }
-async function create(saved,animate=true,at=tabs.length){
+async function create(saved,animate=true,at=tabs.length,background=false){
   releaseTabWidths()
   const t={url:'',...saved,id:saved?.id??await call('nextTab'),node:document.createElement('div'),icon:document.createElement('i'),name:document.createElement('span')}
   t.node.className='tab'
@@ -403,11 +423,14 @@ async function create(saved,animate=true,at=tabs.length){
     e.preventDefault()
     run(()=>closeWithMouse(t))
   }
-  t.node.onpointerdown=e=>dragTab(t,e)
+  t.node.onpointerenter=e=>{if(!e.buttons)peek(t)}
+  t.node.onpointerleave=hidePeek
+  t.node.onpointerdown=e=>{hidePeek();dragTab(t,e)}
   const insert=()=>$('tabs').insertBefore(t.node,tabs[at]?.node??null)
-  if(saved&&!animate&&tabs.length)shiftForTransfer(insert)
+  if(!background&&saved&&!animate&&tabs.length)shiftForTransfer(insert)
   else insert()
   tabs.splice(at,0,t)
+  if(background)return t
   if(animate&&(tabs.length>1||saved)&&!motion.matches){
     const opening=t.node.animate([{...collapsedTab,offset:0}],tabTiming)
     opening.onfinish=()=>{
@@ -420,6 +443,7 @@ async function create(saved,animate=true,at=tabs.length){
 async function closeTab(t,moved=false){
   const index=tabs.indexOf(t)
   if(index<0)return
+  if(!moved&&t.locked)return say('Сначала снимите защиту в меню вкладки')
   if(tabs.length===1)return call('closeWindow')
   if(t===active&&!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
@@ -439,7 +463,8 @@ async function closeTab(t,moved=false){
   updatePlayer()
   if(t===active)await choose(tabs[Math.min(index,tabs.length-1)],!moved)
   else if(pair?.includes(t))await display(false)
-  if(!moved&&t.url)await call('close',t.id)
+  if(!moved&&t.url&&!t.lazy)await call('close',t.id)
+  if(vertical)verticalList()
 }
 async function navigate(input,engine){
   closeHints()
@@ -466,6 +491,7 @@ window.addEventListener('resize',()=>{
   if(sheet.open&&sheet.dataset.anchor)positionPopup(sheet.dataset.anchor)
 })
 async function dialog(id,title){
+  hidePeek()
   hideLogins()
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
@@ -614,6 +640,7 @@ window.receive=(id,event)=>run(async()=>{
     return
   }
   if(event.tab){
+    recordSession=true
     if(window.spare){await loadHome();window.spare=false}
     const joining=Number.isFinite(event.dropX)
     let at=tabs.length
@@ -664,7 +691,7 @@ window.receive=(id,event)=>run(async()=>{
       return
     }
     asking=event.download
-    $('directory').value=event.dir||''
+    $('directory').value=folderDefault||event.dir||''
     $('filename').value=event.name
     $('source').textContent='Источник — '+event.origin
     $('fileCaution').hidden=!event.caution
@@ -678,13 +705,14 @@ window.receive=(id,event)=>run(async()=>{
   const t=tabs.find(t=>t.id===id)
   if(!t)return
   if(event.paneFocus){
+    if(dock&&!active.url)return
     if(pair?.includes(t)&&t!==active&&!sheet.open&&!video)await choose(t,false)
     return
   }
   if('asleep'in event){
     t.napping=false
     t.asleep=event.asleep
-    if(t.asleep&&(t===active||pair?.includes(t)))await wakeTab(t)
+    if(t.asleep&&(t===active||pair?.includes(t)||excluded(t)))await wakeTab(t)
     draw(t)
     napStats()
     return
@@ -729,6 +757,9 @@ window.receive=(id,event)=>run(async()=>{
   }
   if('video'in event&&t===active)await fullscreen(full,event.video)
   if(event.start){
+    if(privateMode&&t.url&&new URL(t.url).origin!==new URL(event.start).origin)delete t.sitePrefs
+    t.language=''
+    thumbnails.delete(t)
     if(pendingLogin.has(t)&&pendingLogin.get(t).origin!==new URL(event.start).origin)pendingLogin.delete(t)
     if(t===active)resetLoginOffer()
     if(music===t){music=null;t.playing=false}
@@ -753,7 +784,19 @@ window.receive=(id,event)=>run(async()=>{
       t.title='Ошибка загрузки'
       t.error=(event.end<=5?'Защищённое соединение не установлено. ':'Проверьте адрес и соединение. ')+'Код WebView2 — '+event.end
     }
-    if(!event.end)t.previous={url:t.url,title:t.title}
+    if(!event.end){
+      t.previous={url:t.url,title:t.title}
+      applySitePrefs(t)?.catch(say)
+      const url=t.url
+      call('language',t.id).then(lang=>{
+        if(t.url===url&&!t.busy&&tabs.includes(t)){
+          t.language=typeof lang==='string'&&/^[a-z]{2,3}$/.test(lang)?lang:''
+          if(t===active)paintTranslation(t)
+        }
+      }).catch(()=>{})
+      for(const [key,n] of Object.entries(t.levels||{}))call('adjust',t.id,{key,n}).catch(say)
+      setTimeout(()=>{if(t===active&&!sheet.open&&!t.busy&&!gaming)thumbnail(t)},500)
+    }
     t.stopped=false
     if((t===active||pair?.includes(t))&&!sheet.open&&t.error)return display()
   }
@@ -861,7 +904,7 @@ click('reload',reload)
 click('retry',reload)
 function otherTabs(right){
   const start=right?tabs.indexOf(active)+1:0
-  return tabs.slice(start).filter(t=>!t.pinned&&t!==active)
+  return tabs.slice(start).filter(t=>!t.pinned&&!t.locked&&t!==active)
 }
 async function tabTools(x){
   const anchor=x??active.node.getBoundingClientRect().left
@@ -869,6 +912,12 @@ async function tabTools(x){
   $('closeOthers').disabled=!otherTabs(false).length
   $('closeRight').disabled=!otherTabs(true).length
   $('reopenTab').disabled=!closed.length
+  $('lockTab').textContent=active.locked?'Снять защиту от закрытия':'Защитить от закрытия'
+  $('closeCurrent').disabled=!!active.locked
+  const count=duplicates().length
+  $('deduplicate').disabled=!count
+  $('deduplicate').textContent='Закрыть дубликаты'+(count?' ('+count+')':'')
+  $('mediaOptions').hidden=!active.url||!!active.error
   $('pin').textContent=active.pinned?'Открепить вкладку':'Закрепить вкладку'
   $('mute').hidden=!active.url||!!active.error
   $('mute').textContent=active.muted?'Включить звук (Ctrl+M)':'Отключить звук (Ctrl+M)'
@@ -929,11 +978,11 @@ function tabResults(){
   for(const t of matchingTabs()){
     const row=document.createElement('div')
     row.className='entry'
-    const open=button(t.title||t.url||'Новая вкладка',t.select.title,()=>tabs.includes(t)&&choose(t))
+    const open=button(t.title||t.url||'Новая вкладка',t.select.getAttribute('aria-label'),()=>tabs.includes(t)&&choose(t))
     icon(open,t.pinned?'pin':'tabs',true)
     open.type='button'
     const detail=document.createElement('small')
-    detail.textContent=[t.pinned&&'Закреплена',t.group,t.url].filter(Boolean).join(' · ')
+    detail.textContent=[t.locked&&'Защищена',t.pinned&&'Закреплена',t.group,t.url].filter(Boolean).join(' · ')
     open.append(detail)
     row.append(open)
     box.append(row)
@@ -1021,15 +1070,46 @@ function siteButton(url,name){
   open.append(mark)
   return open
 }
+let filterTimer,filterMessage=''
+function refreshFilters(){
+  clearTimeout(filterTimer)
+  if(privateMode||!settings.rules.automatic)return
+  filterMessage='Загружаем список…'
+  call('refreshFilters').then(count=>{
+    filterMessage='В списке '+count.toLocaleString('ru')+' доменов.'
+  }).catch(()=>{
+    filterMessage='Обновить список не удалось. Если есть сохранённая копия, она продолжит работать.'
+  }).finally(()=>{
+    filterTimer=setTimeout(refreshFilters,86400000)
+    if(!$('rules').hidden)filterStatus()
+  })
+}
+function filterStatus(){
+  $('filterStatus').textContent='HaGeZi Multi Light обновляется раз в сутки с cdn.jsdelivr.net. '+(settings.rules.automatic?filterMessage:'')
+}
+click('exceptSite',()=>{
+  const origin=new URL(active.url).origin
+  const field=$('exceptions')
+  const lines=field.value.split('\n').map(s=>s.trim().replace(/\/$/,'')).filter(Boolean)
+  const remove=lines.includes(origin)
+  field.value=(remove?lines.filter(s=>s!==origin):[...lines,origin]).join('\n')
+  $('exceptSite').textContent=remove?'Отключить на этом сайте':'Включить на этом сайте'
+})
 click('filtering',()=>{
   const rules=settings.rules
   $('blockAds').checked=!!rules.ads
+  $('blockTrackers').checked=!!rules.trackers
+  $('autoFilters').checked=!!rules.automatic
+  $('autoFilters').parentElement.hidden=$('filterStatus').hidden=privateMode
+  $('exceptSite').hidden=!active.url
+  if(active.url)$('exceptSite').textContent=rules.exceptions.includes(new URL(active.url).origin)?'Включить на этом сайте':'Отключить на этом сайте'
+  filterStatus()
   $('enabled').checked=rules.enabled
   $('hosts').value=rules.hosts.join('\n')
   $('exceptions').value=rules.exceptions.join('\n')
   $('blockedCount').textContent='Заблокировано на странице — '+(active.filtered||0)
   $('ruleHint').textContent=(privateMode?'Только до закрытия приватного окна. ':'')+'Изменения действуют на новые запросы. Для повторной загрузки обновите страницу.'
-  return dialog('rules','Локальная фильтрация')
+  return dialog('rules','Gobro Shield')
 })
 submit('rules',async()=>{
   const list=id=>[...new Set($(id).value.split('\n').map(s=>s.trim()).filter(Boolean))]
@@ -1044,8 +1124,14 @@ submit('rules',async()=>{
     return url.origin
   })
   const rules={enabled:$('enabled').checked,hosts,exceptions}
-  if($('blockAds').checked)rules.ads=true
-  if(!privateMode)return save({rules})
+  rules.ads=$('blockAds').checked
+  if($('blockTrackers').checked)rules.trackers=true
+  if(!privateMode){
+    if($('autoFilters').checked)rules.automatic=true
+    await save({rules})
+    refreshFilters()
+    return
+  }
   await call('privateRules',0,rules)
   settings.rules=rules
   await dismiss()
@@ -1054,7 +1140,7 @@ submit('rules',async()=>{
 async function menu(){
   const available=!!active.url&&!active.error
   for(const id of ['zoom','find','print','pdf'])$(id).hidden=!available
-  $('translatePage').hidden=!available||!translatable(active.url)
+  $('translatePage').hidden=!available
   $('splitPages').hidden=!available
   $('splitPages').textContent=pair?'Завершить разделение':'Разделить экран'
   icon($('splitPages'),'split',true)
@@ -1064,6 +1150,7 @@ async function menu(){
     $('previews').style.top=document.querySelector('header').offsetHeight+'px'
     const pages=pair&&!video?pair:[active]
     $('previews').classList.toggle('dual',pages.length===2)
+    $('previews').style.gridTemplateColumns=dock&&pages.length===2?$('panes').style.gridTemplateColumns:''
     await Promise.all(pages.map(async(tab,index)=>{
       const preview=$(index?'sidePreview':'menuPreview')
       try{
@@ -1110,26 +1197,101 @@ function translatable(raw){
     return url.href
   }catch{return}
 }
-click('translatePage',()=>{
-  $('translationUrl').textContent=translatable(active.url)
-  return dialog('translator','Перевод страницы')
+const systemLang=(window.systemLanguage||navigator.language).split('-')[0].toLowerCase()
+const languageNames=new Intl.DisplayNames('ru',{type:'language'})
+if(![...$('targetLang').options].some(o=>o.value===systemLang)){
+  $('targetLang').add(new Option(languageNames.of(systemLang),systemLang))
+}
+$('targetLang').value=systemLang
+function translatedPage(url){
+  if(!url)return false
+  const host=new URL(url).hostname
+  return host.endsWith('.translate.goog')||host==='translate.google.com'
+}
+function paintTranslation(t){
+  const translated=translatedPage(t.url)
+  const available=t.url&&!t.error&&!t.busy&&!video
+  const original=translated&&t.translationSource&&t.back
+  const quick=$('quickTranslate')
+  quick.hidden=!available||translated&&!original||t.language===systemLang&&!original
+  const offer=!quick.hidden&&!original&&t.language
+  quick.textContent=original?'Оригинал':offer?'Перевести страницу? '+languageNames.of(t.language)+' → '+languageNames.of(systemLang):'Перевести'
+  quick.title=original?'Вернуться к оригиналу':quick.textContent
+  quick.setAttribute('aria-label',quick.title)
+}
+click('quickTranslate',()=>{
+  if(active.translationSource&&translatedPage(active.url)&&active.back)return historyStep('back')
+  const url=translatable(active.url)
+  if(url&&active.language&&active.language!==systemLang)return translateURL(url,systemLang)
+  $('targetLang').value=systemLang
+  $('translatePage').click()
+})
+click('translatePage',async()=>{
+  const url=translatable(active.url)
+  $('translationUrl').textContent=url||'Адрес локального сайта не будет отправлен в Google.'
+  $('sendTranslation').hidden=!url
+  $('localOptions').open=!url
+  const text=await call('selection',active.id).catch(()=>'')
+  translationStatus(await call('translationState',active.id))
+  await dialog('translator','Перевод')
+  $('selectedText').value=typeof text==='string'?text.slice(0,4000):''
+})
+function translationStatus(state){
+  const undo=['busy','partial','done'].includes(state)
+  $('localTranslate').dataset.undo=String(undo)
+  $('localTranslate').textContent=undo?'Вернуть оригинал':'Перевести на месте'
+  $('localStatus').textContent=({
+    busy:'Переводим…',done:'Страница переведена.',partial:'Удалось перевести часть страницы.',
+    unavailable:'Локальный перевод недоступен. Для публичной страницы выберите перевод через Google выше.'
+  })[state]||'Используется установленная модель WebView2 и язык из разметки страницы.'
+}
+click('localTranslate',async()=>{
+  const tab=active
+  const target=$('localTranslate').dataset.undo==='true'?'restore':$('targetLang').value
+  let state=await call('translateHere',tab.id,target)
+  translationStatus(state)
+  if(state!=='busy')return
+  const url=tab.url
+  async function check(){
+    if(active!==tab||tab.url!==url||!sheet.open||$('translator').hidden)return
+    state=await call('translationState',tab.id).catch(()=>'unavailable')
+    if(tab===active&&sheet.open&&!$('translator').hidden)translationStatus(state)
+    if(state==='busy')setTimeout(check,750)
+    else if(tab===active&&state==='done'&&sheet.open&&!$('translator').hidden)run(()=>dismiss())
+  }
+  setTimeout(check,350)
+})
+click('sendSelection',async()=>{
+  const text=$('selectedText').value.trim()
+  if(!text)throw 'Выделите или введите текст для перевода'
+  const params=new URLSearchParams({sl:'auto',tl:$('targetLang').value,text,op:'translate'})
+  if(params.toString().length>7900)throw 'Выберите более короткий фрагмент'
+  await openTranslation('https://translate.google.com/?'+params)
 })
 click('sendTranslation',async()=>{
   const url=$('translationUrl').textContent
   if(!url||url!==translatable(active.url))throw 'Страница изменилась. Откройте перевод заново.'
-  const params=new URLSearchParams({sl:'auto',tl:$('targetLang').value,u:url})
-  await create()
-  await navigate('https://translate.google.com/translate?'+params)
+  await translateURL(url,$('targetLang').value)
 })
+function translateURL(url,target){
+  const params=new URLSearchParams({sl:active.language==='en'?'en':'auto',tl:target,u:url})
+  return openTranslation('https://translate.google.com/translate?'+params)
+}
+async function openTranslation(url){
+  if(sheet.open)await dismiss(false)
+  active.translationSource=true
+  await navigate(url)
+}
 function showPreferences(){
   const list=$('prefList')
   const query=$('prefSearch').value.trim().toLowerCase()
   list.replaceChildren()
   for(const [category,items] of [
-    ['Основные',[['launch','При запуске и восстановление вкладок'],['engine','Поисковая система'],['look','Вид новой вкладки и фон']]],
+    ['Основные',[['launch','При запуске и восстановление вкладок'],['savedSets','Сохранённые сессии и окна'],['engine','Поисковая система'],['look','Вид новой вкладки и фон']]],
     ['Конфиденциальность',[['info','Разрешения и данные текущего сайта · камера, микрофон, уведомления, геопозиция'],['filtering','Блокировка рекламы и фильтрация запросов'],['cleanup','Очистка истории и сброс настроек'],['openTools','Менеджер паролей'],['openTransfer','Перенос паролей']]],
     ['Окно и ресурсы',[['toggleRail','Боковая панель'],['powerOptions','Производительность, спящие вкладки и игровой режим'],['taskManager','Диспетчер задач']]],
-    ['Сервис',[['transfers','Загрузки'],['about','О браузере и обновления']]]
+    ['Инструменты',[['pageKit','Чтение, тёмная тема, размер текста, снимки, QR-код и заметки'],['controlCenter','Gobro Control · память, процессор, игры, фон и вертикальные вкладки'],['importPages','Импорт закладок и истории']]],
+    ['Сервис',[['transfers','Загрузки, очередь, папка и история'],['about','О браузере и обновления']]]
   ]){
     const group=document.createElement('section')
     const heading=document.createElement('h3')
@@ -1167,7 +1329,7 @@ click('info',()=>{
 click('revoke',async()=>{
   const origin=$('origin').textContent
   await dismiss()
-  for(const t of tabs)if(t.url&&new URL(t.url).origin===origin)await call('reload',t.id)
+  for(const t of tabs)if(t.url&&!t.lazy&&new URL(t.url).origin===origin)await call('reload',t.id)
 })
 click('about',async()=>{
   const info=await call('diagnostics')
@@ -1280,7 +1442,7 @@ function tintPortrait(source){
   }
   const peak=Math.max(1,...sum)
   backdrop=palette.length?'rgb('+sum.map(v=>Math.round(16+6*v/peak)).join(',')+')':neutralTone
-  $('home').style.setProperty('--tone',backdrop)
+  document.body.style.setProperty('--tone',backdrop)
   const root=document.body.style
   // Use the same weighted portrait sample, with a bright floor for dark heroes.
   const low=Math.min(...sum), range=peak-low
@@ -1513,7 +1675,8 @@ function drawPortrait(){
 }
 function nextFrame(){
   if(!palette.length&&clip.readyState>=2&&clip.currentTime<1&&hasVideoFrame)tintPortrait(clip)
-  drawPortrait()
+  const now=performance.now()
+  if(now-lastDraw>=1000/frameRate-2){drawPortrait();lastDraw=now}
   if(!clip.paused)frame=clip.requestVideoFrameCallback(nextFrame)
 }
 function syncPortrait(){
@@ -1527,7 +1690,7 @@ function syncPortrait(){
       if(!animateShade)video.pause()
       else video.play().catch(()=>drawPortrait())
     }
-    if(animateShade)shadeTimer=setInterval(drawPortrait,1000/30)
+    if(animateShade)shadeTimer=setInterval(drawPortrait,1000/frameRate)
     return
   }
   if(!animateShade){
@@ -1536,7 +1699,7 @@ function syncPortrait(){
     return
   }
   if(clip.src&&clip.paused&&!clip.error)clip.play().catch(()=>drawPortrait())
-  if(!hasVideoFrame||clip.error)shadeTimer=setInterval(drawPortrait,1000/30)
+  if(!hasVideoFrame||clip.error)shadeTimer=setInterval(drawPortrait,1000/frameRate)
 }
 clip.onplaying=()=>{
   clip.cancelVideoFrameCallback(frame)
@@ -2060,6 +2223,7 @@ $('preset').onchange=preview
 $('pattern').oninput=preview
 submit('provider',()=>save({search:template()}))
 async function loadHome(){
+  loadExtras()
   loadWorkspace()
   localStorage.removeItem('webHints')
   changeWeather(privateMode?'':localStorage.getItem('weather'))
@@ -2069,9 +2233,12 @@ async function loadHome(){
   }
   if(privateMode){
     $('incognito').hidden=false
+    $('savedSets').hidden=true
+    $('importPages').hidden=true
     for(const id of ['openTools','openTransfer','cleanup','visits','books','reading','look','custom','launch','engine'])$(id).hidden=true
   }
   try{settings=await call('load')}catch{say('Не удалось прочитать настройки. Исходный файл сохранён.')}
+  if(!window.spare&&!window.detachedFrom&&!window.restored)refreshFilters()
   paint()
   await loadLoginHints()
   clock()
@@ -2109,6 +2276,10 @@ window.addEventListener('DOMContentLoaded',()=>run(async()=>{
   await loadHome()
   if(window.detachedFrom)return call('ready',window.detachedTab,window.detachedFrom)
   await create()
+  if(window.restored){
+    recordSession=true
+    return restoreSession(window.restored)
+  }
   const resume=privateMode?null:await call('updateResume')
   await startup(resume)
   if(!privateMode){
@@ -2520,31 +2691,54 @@ submit('item',async()=>{
   await library(section)
 })
 
-let options={mode:'new'},recoverable,lastSnapshot,recordSession=false
+let options={mode:'new'},recoverable,lastSnapshot,recordSession=false,protectedWindow=false
 async function checkpoint(){
-  if(!recordSession||recoverable||!active)return
-  const snapshot={tabs:tabs.map(t=>t.error?'':t.url),active:tabs.indexOf(active)}
-  if(pinCount())snapshot.pins=pinCount()
-  if(tabs.some(t=>t.group))snapshot.groups=tabs.map(t=>t.group||'')
+  const locked=tabs.some(t=>t.locked)
+  if(locked!==protectedWindow){await call('protect',0,locked);protectedWindow=locked}
+  if(!recordSession||privateMode||recoverable||!active)return
+  const snapshot=currentSession()
   const encoded=JSON.stringify(snapshot)
   if(encoded!==lastSnapshot){
     await call('session',0,snapshot)
     lastSnapshot=encoded
   }
 }
-async function restoreSession(snapshot){
-  for(const [i,url] of snapshot.tabs.entries()){
-    if(i)await create(undefined,false)
-    active.pinned=i<(snapshot.pins||0)
-    active.group=snapshot.groups?.[i]
-    draw(active)
-    if(url)await navigate(url)
+function currentSession(){
+  const snapshot={tabs:tabs.map(t=>t.error?'':t.url),active:tabs.indexOf(active)}
+  if(pinCount())snapshot.pins=pinCount()
+  if(tabs.some(t=>t.group))snapshot.groups=tabs.map(t=>t.group||'')
+  if(tabs.some(t=>t.locked))snapshot.locks=tabs.map(t=>!!t.locked)
+  if(pair&&pair.includes(active)&&pair.every(t=>tabs.includes(t)&&t.url&&!t.error)){
+    snapshot.pair=pair.map(t=>tabs.indexOf(t))
+    if(dock)snapshot.dock=dock
   }
+  return snapshot
+}
+async function loadTab(t){
+  if(!t.lazy)return
+  t.lazy=false
+  try{
+    await call('open',t.id,t.url)
+    t.busy=true
+  }catch(e){t.error=String(e)}
+  draw(t)
+}
+async function restoreSession(snapshot){
+  const count=snapshot.tabs.length-1
+  const first=count?await call('nextTab',count):0
+  for(const [i,url] of snapshot.tabs.entries()){
+    const t=i?await create({id:first+i-1},false,tabs.length,true):tabs[0]
+    Object.assign(t,{url,lazy:!!url,pinned:i<(snapshot.pins||0),group:snapshot.groups?.[i],locked:!!snapshot.locks?.[i]})
+    draw(t)
+  }
+  pair=snapshot.pair?.map(i=>tabs[i])||null
+  dock=snapshot.dock||0
   await choose(tabs[snapshot.active])
+  for(const other of snapshot.extra||[])await call('restoreWindow',0,other)
 }
 function updateSnapshot(){
   if(!active||recoverable)return null
-  return {tabs:tabs.map(t=>t.url),active:tabs.indexOf(active),pins:pinCount(),groups:tabs.map(t=>t.group||''),
+  return {...currentSession(),tabs:tabs.map(t=>t.url),pins:pinCount(),groups:tabs.map(t=>t.group||''),
     edited:sheet.open||$('arcade').open||tabs.some(t=>!!t.query||t.draft!==undefined)}
 }
 async function startup(resume){
@@ -2554,20 +2748,18 @@ async function startup(resume){
   options=state.options
   recordSession=true
   if(resume){
-    const all=resume.windows.flatMap((w,i)=>w.tabs.map((url,j)=>({
-      url,pinned:j<w.pins,group:w.groups[j],selected:i===0&&j===w.active
-    }))).sort((a,b)=>Number(b.pinned)-Number(a.pinned))
-    return restoreSession({tabs:all.map(t=>t.url),groups:all.map(t=>t.group),
-      pins:all.filter(t=>t.pinned).length,active:all.findIndex(t=>t.selected)})
+    const [first,...extra]=resume.windows
+    return restoreSession({...first,extra})
   }
   if(state.damaged){
     say('Данные запуска повреждены. Открыта новая вкладка.')
     return
   }
   if(state.dirty){
-    if(state.last?.tabs.some(Boolean)){
+    if(state.last?.tabs.some(Boolean)||state.last?.extra?.length){
       recoverable=state.last
-      $('recoveryText').textContent='Предыдущее окно закрылось неожиданно. Восстановить вкладки ('+recoverable.tabs.length+')?'
+      const windows=[recoverable,...recoverable.extra||[]]
+      $('recoveryText').textContent='Gobro закрылся неожиданно. Восстановить сессию? Окон — '+windows.length+', вкладок — '+windows.reduce((n,w)=>n+w.tabs.length,0)+'.'
       await dialog('recovery','Восстановление сессии')
     }
     return
@@ -2629,7 +2821,7 @@ submit('saveFile',async()=>{
       await page('pdf',{...file,origin:$('source').textContent})
       return dismiss()
     }
-    await call('download',asking,file)
+    await call('download',asking,{...file,limit:Number($('parallelLimit').value)})
   }catch(e){
     if(String(e).includes('не поддерживает метку')){
       $('zoneWarning').hidden=false
@@ -2644,6 +2836,7 @@ icon($('openDownloads'),'download')
 click('openDownloads',transfers)
 click('transfers',transfers)
 function transfers(){
+  $('folderLabel').textContent=folderDefault||'Системная папка загрузок'
   paintJobs()
   return dialog('downloads','Загрузки')
 }
@@ -2652,7 +2845,7 @@ setInterval(()=>{
     for(const el of $('jobs').querySelectorAll('[data-transfer]'))el.textContent=progressLabel(jobs.get(+el.dataset.transfer))
   }
 },2000)
-function updateJob(event){
+async function updateJob(event){
   const job=jobs.get(event.job)||{}
   const now=Date.now()
   if(event.paused!==undefined||event.saving||event.status)job.rate=0
@@ -2666,15 +2859,22 @@ function updateJob(event){
   if(event.paused===false)job.changed=now
   Object.assign(job,event)
   jobs.set(event.job,job)
+  if(event.status&&!privateMode&&!job.recorded&&await call('historyOwner')){
+    job.recorded=true
+    const history=storedList('jobHistory')
+    history.push({name:job.name,bytes:job.bytes,status:job.status,when:Date.now()})
+    remember('jobHistory',JSON.stringify(history.slice(-200)))
+  }
   $('openDownloads').classList.toggle('downloading',[...jobs.values()].some(j=>!j.status))
   if(sheet.open&&!$('downloads').hidden)paintJobs()
-  else if(event.status)say(job.name+' · '+job.status)
+  else if(event.status&&$('notifyDone').checked)say(job.name+' · '+job.status)
 }
 function fileSize(bytes){
   const unit=Math.min(3,Math.floor(Math.log(Math.max(1,bytes))/Math.log(1024)))
   return (bytes/1024**unit).toLocaleString('ru',{maximumFractionDigits:1})+' '+['Б','КБ','МБ','ГБ'][unit]
 }
 function progressLabel(job){
+  if(job.queued&&!job.status)return 'В очереди'
   const seconds=Math.floor((Date.now()-job.changed)/1000)
   const speed=job.rate>0&&seconds<5&&!job.paused&&!job.saving&&!job.status
     ?' · '+fileSize(job.rate)+'/с'+(job.total>job.bytes?' · осталось ≈ '+Math.ceil((job.total-job.bytes)/job.rate)+' с':''):''
@@ -2693,7 +2893,7 @@ function paintJobs(){
     text.textContent=job.name
     icon(text,'file',true)
     const detail=document.createElement('small')
-    detail.textContent=progressLabel(job)
+    detail.textContent=progressLabel(job)+(job.when?' · '+new Date(job.when).toLocaleString('ru'):'')
     if(!job.status)detail.dataset.transfer=id
     text.append(detail)
     if(!job.status){
@@ -2709,12 +2909,12 @@ function paintJobs(){
         await navigate(job.retry)
       }))
     }
-    if(!job.status&&!job.saving){
+    if(!job.status&&!job.saving&&!job.queued){
       const label=job.paused?'Продолжить':'Пауза'
       row.append(button(label,label,()=>call(job.paused?'resumeDownload':'pauseDownload',id)))
     }
     if(!job.status&&!job.saving)row.append(button('Отменить','Отменить загрузку',()=>call('cancelDownload',id),'close'))
-    if(job.status==='Сохранено')row.append(button('Папка','Открыть папку',()=>call('folder',id),'folder'))
+    if(job.status==='Сохранено'&&!job.when)row.append(button('Папка','Открыть папку',()=>call('folder',id),'folder'))
     box.append(row)
   }
 }

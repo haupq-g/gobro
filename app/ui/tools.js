@@ -328,16 +328,17 @@ function renderLogins(){
   const matches=vaultItems.filter(e=>(!loginScope||new URL(e.url).origin===loginScope)&&(e.url+' '+e.username).toLowerCase().includes(q))
   $('loginCount').textContent=q?'Найдено: '+matches.length:'Сохранённые пароли · '+matches.length
   for(const item of matches.slice(0,100)){
-    const row=toolRow(item.url,item.username||'Без логина')
+    const row=toolRow(item.url,(item.username||'Без логина')+(item.reused?' · Пароль повторяется':''))
     const reveal=toolButton('Показать',async()=>{
       if(row.querySelector('output'))return hide()
       const password=document.createElement('output')
       password.textContent=await call('vaultShow',0,item)
       row.append(password)
+      window.addEventListener('blur',hide,{once:true})
       reveal.textContent='Скрыть'
       setTimeout(()=>{if(password.isConnected)hide()},15000)
     })
-    function hide(){row.querySelector('output')?.remove();reveal.textContent='Показать'}
+    function hide(){window.removeEventListener('blur',hide);row.querySelector('output')?.remove();reveal.textContent='Показать'}
     const origin=new URL(item.url).origin
     if(origin.startsWith('https://')&&active.url&&new URL(active.url).origin===origin){
       const fill=toolButton('Заполнить',async()=>{
@@ -357,6 +358,13 @@ function renderLogins(){
   else if(matches.length>100)list.append('Показаны первые 100 записей. Уточните поиск.')
 }
 $('findLogin').oninput=renderLogins
+click('generatePass',()=>{
+  const alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
+  const bytes=crypto.getRandomValues(new Uint8Array(24))
+  $('loginPass').value=Array.from(bytes,n=>alphabet[n&63]).join('')
+  $('loginPass').focus()
+  $('loginPass').select()
+})
 for(const [id,form] of [['addLogin','newLogin'],['exportCsv','exportForm']]){
   click(id,()=>{
     const open=$(form).hidden
@@ -404,7 +412,19 @@ async function loadAddons(){
   $('problem').textContent=''
   list.replaceChildren()
   for(const entry of entries){
-    const row=toolRow(entry.name,(entry.enabled?'Включено':'Выключено'))
+    const row=toolRow(entry.name,[entry.version,entry.enabled?'Включено':'Выключено'].filter(Boolean).join(' · '))
+    row.append(toolButton('Доступ',()=>{
+      const rights=[entry.access,entry.matches].flat(3).filter(Boolean)
+      $('problem').textContent=(entry.compatible?'Проверка прав пройдена. ':'Совместимость не подтверждена. ')+([...new Set(rights)].join(', ')||'Разрешения не указаны')
+    }))
+    if(entry.version)row.append(toolButton('Обновление в магазине',async()=>{
+      const preview=await call('addonStore',0,entry.id)
+      const parts=v=>v.split('.').map(Number)
+      const old=parts(entry.version),next=parts(preview.manifest.version)
+      const diff=[0,1,2,3].map(i=>(next[i]||0)-(old[i]||0)).find(n=>n)
+      if(!(diff>0))return say('Новых версий нет')
+      previewAddon(preview)
+    }))
     row.title=entry.id
     const change=async action=>{await call(action,0,entry.id);await loadAddons()}
     for(const [page,label] of [['popup','Открыть'],['options','Настройки']]){

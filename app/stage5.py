@@ -71,6 +71,12 @@ def sql(query):
     try:return db.execute(query).fetchall()
     finally:db.close()
 
+def check_history_and_hints():
+    run("window.matchesAlpha=await call('history',0,{query:'alpha'});omnibox().value='alpha';suggest()")
+    wait("window.matchesAlpha&&$('suggestions').childElementCount>0")
+    assert js("matchesAlpha.map(v=>v.url)")==[base+'/alpha']
+    assert js("[...$('suggestions').children].every(b=>b.dataset.kind==='search'&&b.value.startsWith('alpha'))")
+
 def library():
     start()
     try:
@@ -100,9 +106,8 @@ def library():
         wait("!$('confirmDelete').hidden")
         js("$('confirmYes').click()")
         wait("!$('library').hidden&&document.querySelectorAll('.entry').length===1")
-        run("await dismiss();address.value='alpha';await suggest()")
-        wait("$('suggestions').children.length===1")
-        assert js("$('suggestions').children[0].value").endswith('/alpha')
+        run("await dismiss()")
+        check_history_and_hints()
         run("""await library('book')
         const put=(kind,title,parent=null,url=active.url,id=0)=>call('put',id,{kind,title,parent,url})
         await put('folder','Раздел')
@@ -129,9 +134,7 @@ def library():
     start()
     try:
         seen=len(c.Local.seen)
-        run("address.value='alpha';await suggest()")
-        wait("$('suggestions').children.length===1")
-        assert js("$('suggestions').children[0].value").endswith('/alpha')
+        check_history_and_hints()
         assert len(c.Local.seen)==seen
         run("await library('read','СТАТЬЯ')")
         wait("$('entries').innerText.includes('Прочитано')")
@@ -174,7 +177,7 @@ def sessions():
     finally:stop()
     boot()
     try:
-        wait("tabs.length===2&&tabs[1].title==='test/second'&&active.title==='test/first'")
+        wait("tabs.length===2&&tabs[1].lazy&&tabs[1].url.endsWith('/second')&&active.title==='test/first'")
         run("await call('options',0,{mode:'last'});await choose(tabs[1])")
         wait("lastSnapshot?.includes('active\\\":1')")
     finally:stop()

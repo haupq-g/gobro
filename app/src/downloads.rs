@@ -9,6 +9,7 @@ struct Request{
     tab:u32,args:ICoreWebView2DownloadStartingEventArgs,wait:ICoreWebView2Deferral,ext:String
 }
 struct Job{
+    waiting:Option<ICoreWebView2Deferral>,
     tab:u32,detached:bool,uri:String,op:ICoreWebView2DownloadOperation,target:PathBuf,temp:PathBuf
 }
 thread_local!{
@@ -169,7 +170,11 @@ pub fn choose(app:&AppHandle,id:u32,v:&Value)->Result<()>{
         JOBS.with(|q|q.borrow_mut().remove(&id));
         cleanup(&temp);
     }
-    unsafe{req.wait.Complete()?}
+    let limit=v["limit"].as_u64().unwrap_or(0).min(10);
+    if result.is_ok()&&limit>0&&JOBS.with_borrow(|jobs|jobs.values().filter(|j|j.waiting.is_none()).count()>limit as usize){
+        JOBS.with_borrow_mut(|jobs|jobs.get_mut(&id).unwrap().waiting=Some(req.wait));
+        send(app,0,json!({"job":id,"queued":true}));
+    }else{unsafe{req.wait.Complete()?}}
     result
 }
 fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->Result<()>{
@@ -246,7 +251,7 @@ fn begin(app:&AppHandle,id:u32,req:&Request,target:&Path,temp:&Path,zone:bool)->
             Ok(())
         })),&mut token)?;
         let retry=tauri::Url::parse(&uri).ok().filter(data::allowed).map(|u|u.to_string());
-        JOBS.with(|q|q.borrow_mut().insert(id,Job{tab:req.tab,detached:false,uri,op,target:target.into(),temp:temp.into()}));
+        JOBS.with(|q|q.borrow_mut().insert(id,Job{waiting:None,tab:req.tab,detached:false,uri,op,target:target.into(),temp:temp.into()}));
         req.args.SetCancel(false)?;
         send(app,0,json!({"job":id,"name":target.file_name().unwrap().to_string_lossy(),"total":total,"bytes":0,"retry":retry}));
     }
@@ -257,13 +262,18 @@ pub fn control(id:u32,pause:bool)->Result<()>{
     unsafe{if pause{op.Pause()?}else{op.Resume()?}}
     Ok(())
 }
-pub fn cancel(id:u32)->Result<()>{
+pub fn cancel(app:&AppHandle,id:u32)->Result<()>{
+    if JOBS.with_borrow(|q|q.get(&id).is_some_and(|job|job.waiting.is_some())){
+        terminate(app,id,"Отменено");
+        return Ok(())
+    }
     let op=JOBS.with(|q|q.borrow().get(&id).map(|job|job.op.clone()));
     if let Some(op)=op{unsafe{op.Cancel()?}}
     Ok(())
 }
 fn terminate(app:&AppHandle,id:u32,status:&str){
-    if let Some(job)=JOBS.with(|q|q.borrow_mut().remove(&id)){
+    let job=JOBS.with_borrow_mut(|q|q.remove(&id));
+    if let Some(job)=job{
         unsafe{let _=job.op.Cancel();}
         cleanup(&job.temp);
         finish(app,&job);
@@ -277,6 +287,16 @@ pub fn running(tab:u32)->bool{
     JOBS.with_borrow(|jobs|jobs.values().any(|j|j.tab==tab))
 }
 fn finish(app:&AppHandle,job:&Job){
+    if let Some(wait)=&job.waiting{
+        unsafe{let _=wait.Complete();}
+    }else{
+        let next=JOBS.with_borrow_mut(|q|q.iter_mut().filter(|(_,j)|j.waiting.is_some()).min_by_key(|(id,_)|**id)
+            .map(|(&id,j)|(id,j.waiting.take().unwrap())));
+        if let Some((id,wait))=next{
+            send(app,0,json!({"job":id,"queued":false}));
+            if unsafe{wait.Complete()}.is_err(){terminate(app,id,"Не удалось начать загрузку")}
+        }
+    }
     if job.detached&&!running(job.tab)&&let Some(v)=app.get_webview(&format!("site{}",job.tab)){
         let _=tauri::async_runtime::spawn_blocking(move||v.close());
     }

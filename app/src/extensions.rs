@@ -241,6 +241,9 @@ pub fn command(panel:&Webview,action:&str,value:Value)->Result<Value>{
                         ext.Name(&mut name)?;
                         let m=installed_manifest(&profile_path,&id).unwrap_or(Value::Null);
                         rows.push(json!({"name":take_pwstr(name),"id":id,"enabled":enabled.as_bool(),
+                            "version":m["version"],"access":[m["permissions"],m["host_permissions"],m["optional_permissions"],m["optional_host_permissions"]],
+                            "matches":m["content_scripts"].as_array().into_iter().flatten().map(|s|&s["matches"]).collect::<Vec<_>>(),
+                            "compatible":!m.is_null()&&crate::policy::permissions(&m).is_ok(),
                             "popup":page_url(&id,&m,"popup").is_some(),"options":page_url(&id,&m,"options").is_some()}));
                     }else if value==id||(action=="addonOpen"&&value["id"]==id){
                         if matches!(action.as_str(),"addonEnable"|"addonOpen"){

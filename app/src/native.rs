@@ -396,6 +396,13 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
             let mut title=PWSTR::null();
             page.Source(&mut url)?;
             let url=take_pwstr(url);
+            if let Ok(u)=tauri::Url::parse(&url){
+                let origin=u.origin().ascii_serialization();
+                if RULES.with_borrow(|r|r.ads&&!r.exceptions.contains(&origin)){
+                    let script=format!("if(location.origin==={}){{const style=document.createElement('style');style.textContent='ins.adsbygoogle,[id^=google_ads_iframe_],[id^=div-gpt-ad-],[data-ad-slot],.ad-banner,.advertisement{{display:none!important}}';document.head?.append(style)}}",json!(origin));
+                    let _=page.ExecuteScript(&windows::core::HSTRING::from(script),None);
+                }
+            }
             page.DocumentTitle(&mut title)?;
             let title=take_pwstr(title);
             send(&h,id,json!({"title":title.chars().take(256).collect::<String>()}));
@@ -413,7 +420,39 @@ pub fn install(c:ICoreWebView2Controller,app:AppHandle,id:u32)->Result<()>{
 }
 
 
-pub fn game_running()->Result<bool>{
+pub fn resources()->Result<serde_json::Value>{
+    use windows::Win32::{System::{Diagnostics::ToolHelp::*,Threading::*,ProcessStatus::*},Foundation::{CloseHandle,FILETIME}};
+    let mut ids=vec![std::process::id()];
+    let mut children=Vec::new();
+    let mut bytes=0usize;
+    let mut ticks=0u64;
+    let time=|t:FILETIME|((t.dwHighDateTime as u64)<<32)+t.dwLowDateTime as u64;
+    // SAFETY: process handles are read-only and closed after sampling.
+    unsafe{
+        let snap=CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS,0)?;
+        let mut item=PROCESSENTRY32W{dwSize:size_of::<PROCESSENTRY32W>() as u32,..Default::default()};
+        let mut next=Process32FirstW(snap,&mut item);
+        while next.is_ok(){
+            let name=String::from_utf16_lossy(item.szExeFile.split(|c|*c==0).next().unwrap_or_default());
+            if name.eq_ignore_ascii_case("msedgewebview2.exe"){children.push((item.th32ParentProcessID,item.th32ProcessID));}
+            next=Process32NextW(snap,&mut item);
+        }
+        CloseHandle(snap)?;
+        let mut i=0;
+        while i<ids.len(){
+            let pid=ids[i];i+=1;
+            for &(parent,child) in &children{if parent==pid&&!ids.contains(&child){ids.push(child)}}
+            let Ok(h)=OpenProcess(PROCESS_QUERY_INFORMATION|PROCESS_VM_READ,false,pid) else{continue};
+            let mut counters=PROCESS_MEMORY_COUNTERS::default();
+            if K32GetProcessMemoryInfo(h,&mut counters,size_of::<PROCESS_MEMORY_COUNTERS>() as u32).as_bool(){bytes+=counters.WorkingSetSize;}
+            let [mut start,mut end,mut kernel,mut user]=[FILETIME::default();4];
+            if GetProcessTimes(h,&mut start,&mut end,&mut kernel,&mut user).is_ok(){ticks+=time(kernel)+time(user);}
+            CloseHandle(h)?;
+        }
+    }
+    Ok(json!({"bytes":bytes,"ticks":ticks,"processes":ids.len()}))
+}
+pub fn game_running(custom:&serde_json::Value)->Result<bool>{
     use windows::Win32::{System::Diagnostics::ToolHelp::*,Foundation::CloseHandle};
     let games=["dota2.exe","cs2.exe","valorant-win64-shipping.exe","fortniteclient-win64-shipping.exe",
         "league of legends.exe","gta5.exe","gta5_enhanced.exe","r5apex.exe","tslgame.exe","rustclient.exe","overwatch.exe"];
@@ -425,7 +464,8 @@ pub fn game_running()->Result<bool>{
         let mut found=false;
         while next.is_ok(){
             let name=String::from_utf16_lossy(item.szExeFile.split(|c|*c==0).next().unwrap_or_default());
-            if games.iter().any(|g|name.eq_ignore_ascii_case(g)){found=true;break}
+            if games.iter().any(|g|name.eq_ignore_ascii_case(g))||custom.as_array().into_iter().flatten().take(100)
+                .any(|v|v.as_str().is_some_and(|s|name.eq_ignore_ascii_case(s))){found=true;break}
             next=Process32NextW(snapshot,&mut item);
         }
         CloseHandle(snapshot)?;

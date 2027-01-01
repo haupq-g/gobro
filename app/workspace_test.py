@@ -5,6 +5,22 @@ from check import base, js, wait
 
 def workspace():
     s.boot()
+    wait("!$('home').hidden&&$('home').classList.contains('land')&&settings.rules.ads")
+    for color in ['#ff0000','#0000ff']:
+        js("(()=>{const c=document.createElement('canvas'),ctx=c.getContext('2d');ctx.fillStyle='"+color+"';ctx.fillRect(0,0,c.width,c.height);tintPortrait(c)})();true")
+        assert js("getComputedStyle(document.body).getPropertyValue('--accent')===getComputedStyle($('home')).getPropertyValue('--accent')")
+        wait("getComputedStyle(document.querySelector('.top')).backgroundColor===getComputedStyle($('home')).backgroundColor")
+        tone=js("getComputedStyle(document.querySelector('header')).backgroundColor")
+        if color=='#ff0000':first=tone
+        else:assert tone!=first
+    js("$('filtering').click();true")
+    wait("sheet.open&&!$('rules').hidden&&$('blockAds').checked")
+    js("$('blockAds').checked=false;$('rules').requestSubmit();true")
+    wait("!sheet.open&&settings.rules.ads===false")
+    s.close()
+    s.boot()
+    assert js("settings.rules.ads===false")
+    print('PASS default ads and persistent opt-out')
     s.goto(base+'/first')
     s.site("window.saved=42;true")
     js("run(()=>create());true")
@@ -13,12 +29,6 @@ def workspace():
     assert js("!$('browserThemes')&&!$('swatches')")
     js("localStorage.setItem('browserSkin','glacier');loadWorkspace();true")
     assert js("!localStorage.getItem('browserSkin')")
-    for color in ['#ff0000','#0000ff']:
-        js("(()=>{const c=document.createElement('canvas'),ctx=c.getContext('2d');ctx.fillStyle='"+color+"';ctx.fillRect(0,0,c.width,c.height);tintPortrait(c)})();true")
-        assert js("getComputedStyle(document.body).getPropertyValue('--accent')===getComputedStyle($('home')).getPropertyValue('--accent')")
-        tone=js("getComputedStyle(document.querySelector('header')).backgroundColor")
-        if color=='#ff0000':first=tone
-        else:assert tone!=first
     js("$('toggleRail').click();true")
     wait("!sheet.open&&!$('rail').hidden")
     js("$('splitPages').click();true")

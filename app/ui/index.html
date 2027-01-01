@@ -4,6 +4,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>gobro</title><link rel="stylesheet" href="style.css"><script defer src="scenes.js"></script><script defer src="search.js"></script><script defer src="panel.js"></script><script defer src="tools.js"></script>
 <script defer src="workspace.js"></script><script defer src="weather.js"></script><script defer src="backgrounds.js"></script>
+<script defer src="qr.js"></script><script defer src="extras.js"></script>
 <script defer src="words.js"></script>
 <link rel="stylesheet" href="arcade.css"><script defer src="arcade.js"></script>
 </head><body>
@@ -23,11 +24,12 @@
 <form id="finder" class="row nav" hidden><input id="term" aria-label="Найти на странице" maxlength="1024" autocomplete="off"><output id="matches" aria-live="polite"></output><button type="button" id="prior" aria-label="Предыдущее совпадение">↑</button><button aria-label="Следующее совпадение">↓</button><button id="endFind" type="button" aria-label="Закрыть поиск">×</button></form>
 <div class="row nav" id="navigation">
 <button id="back" title="Назад">←</button><button id="forward" title="Вперёд">→</button><button id="reload" title="Обновить">↻</button>
-<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><button type="button" id="saveSiteLogin" title="Сохранить пароль для сайта" aria-label="Сохранить пароль для сайта" hidden></button><button type="button" id="pinLink" aria-label="Сохранить сайт" aria-haspopup="dialog" aria-pressed="false" hidden></button></form>
+<form id="bar" class="row"><button id="info" type="button" title="Сведения о сайте">ⓘ</button><input id="address" role="combobox" aria-controls="suggestions" aria-expanded="false" aria-autocomplete="list" aria-label="Адрес" spellcheck="false" autocomplete="off" placeholder="Поиск или адрес сайта"><button type="button" id="quickTranslate" title="Перевести страницу на русский" hidden>На русский</button><button type="button" id="saveSiteLogin" title="Сохранить пароль для сайта" aria-label="Сохранить пароль для сайта" hidden></button><button type="button" id="pinLink" aria-label="Сохранить сайт" aria-haspopup="dialog" aria-pressed="false" hidden></button></form>
 </div>
 <nav id="topLinks" aria-label="Сохранённые сайты" hidden></nav>
-<div id="panes" hidden><button id="paneLeft"></button><button id="paneRight"></button><button id="exitSplit" aria-label="Завершить разделение" title="Завершить разделение">×</button></div>
+<div id="panes" hidden><button id="paneLeft"></button><input id="dockSize" type="range" min="180" max="720" step="10" aria-label="Ширина боковой панели" hidden><button id="paneRight"></button><button id="exitSplit" aria-label="Завершить разделение" title="Завершить разделение">×</button></div>
 </header>
+<nav id="verticalTabs" aria-label="Открытые вкладки" hidden></nav>
 <nav id="rail" aria-label="Боковая панель" hidden></nav>
 <main id="home">
 <canvas id="portrait" aria-hidden="true"></canvas>
@@ -61,8 +63,9 @@
   <label><input id="pinBelow" type="checkbox">Под поиском на новой вкладке</label>
   <button id="pinApply" type="submit">Готово</button>
 </form>
-<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="splitPages">Разделить экран</button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="launch">При запуске</button><button id="filtering">Фильтрация запросов</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="toggleRail">Боковая панель</button><button id="powerOptions">Производительность</button><button id="taskManager">Диспетчер задач <kbd>Shift Esc</kbd></button><button id="preferences">Настройки</button><button id="translatePage">Перевести страницу…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
+<div id="actions"><button id="newPrivate">Приватное окно <kbd>Ctrl Shift N</kbd></button><button id="create">Новая вкладка <kbd>Ctrl T</kbd></button><button id="splitPages">Разделить экран</button><button id="manageTab">Действия с вкладкой</button><button id="listTabs">Поиск по вкладкам <kbd>Ctrl Shift A</kbd></button><button id="restore">Вернуть вкладку <kbd>Ctrl Shift T</kbd></button><button id="find">Найти на странице <kbd>Ctrl F</kbd></button><button id="print">Печать <kbd>Ctrl P</kbd></button><button id="pdf">Сохранить как PDF…</button><div class="row" id="zoom"><span>Масштаб</span><button id="smaller" aria-label="Уменьшить">−</button><button id="resetZoom" aria-label="Сбросить масштаб">100%</button><button id="larger" aria-label="Увеличить">+</button></div><button id="screen"><span>На весь экран </span><kbd>F11</kbd></button><button id="visits">История <kbd>Ctrl H</kbd></button><button id="books">Закладки</button><button id="reading">Список чтения</button><button id="openTools">Менеджер паролей</button><button id="openTransfer">Перенос паролей</button><button id="look">Вид новой вкладки</button><button id="transfers">Загрузки <kbd>Ctrl J</kbd></button><button id="savedSets">Рабочие пространства и сессии</button><button id="launch">При запуске</button><button id="filtering">Gobro Shield</button><button id="engine">Поисковая система</button><button id="cleanup">Очистка и сброс…</button><button id="toggleRail">Боковая панель</button><button id="powerOptions">Производительность</button><button id="taskManager">Диспетчер задач <kbd>Shift Esc</kbd></button><button id="pageKit">Инструменты страницы</button><button id="controlCenter">Gobro Control</button><button id="importPages">Импорт закладок и истории</button><button id="preferences">Настройки</button><button id="translatePage">Перевести…</button><button id="about">О браузере</button><button id="remove">Закрыть вкладку <kbd>Ctrl W</kbd></button></div>
 <div id="tabTools">
+<button id="lockTab"></button><button id="deduplicate"></button><button id="mediaOptions">Видео и звук</button>
 <button id="duplicateTab">Дублировать вкладку</button>
 <button id="pin"></button><button id="mute" aria-keyshortcuts="Control+M"></button>
 <form id="groupForm"><label>Группа вкладок<input id="groupName" maxlength="32" list="groups" placeholder="Название группы" autocomplete="off"></label>
@@ -75,24 +78,68 @@
 </div>
 <form id="tabPicker"><input type="search" id="tabQuery" aria-label="Название, адрес или группа" placeholder="Название, адрес или группа" autocomplete="off"><div id="tabResults"></div></form>
 <div id="splitPicker" hidden><p>Выберите вторую страницу</p><div id="splitList"></div></div>
+<div id="sessionPanel" hidden>
+<form id="newSet"><label>Название сессии<input id="setName" required maxlength="60" placeholder="Например, Работа"></label><button type="button" id="saveWorkspace">Сохранить это окно</button><button>Сохранить все окна</button></form>
+<p>Откроется в новых окнах. Ссылки сохраняются без параметров запроса и фрагментов.</p><div id="setList"></div></div>
+<div id="railPanel" hidden><form id="newShortcut">
+<label>Сайт<input id="shortcutUrl" type="url" required placeholder="https://example.org"></label>
+<label>Значок<input id="shortcutMark" required maxlength="6" placeholder="Две буквы или эмодзи"></label>
+<button>Добавить на панель</button></form><div id="shortcutList"></div></div>
+<div id="mediaPanel" hidden>
+<label>Громкость <output id="level"></output><input id="volume" type="range" min="0" max="100"></label>
+<label>Скорость<select id="rate"><option>0.5</option><option>0.75</option><option>1</option><option>1.25</option><option>1.5</option><option>1.75</option><option>2</option><option>3</option></select></label>
+<button id="pip">Видео поверх окон</button><p>Для встроенных аудио и видео на странице. Плавающее окно доступно для совместимых видео.</p></div>
 <div id="powerPanel" hidden>
 <label>Усыплять фоновые вкладки<select id="napDelay"><option value="0">Никогда</option><option value="1">Через минуту</option><option value="5">Через 5 минут</option><option value="15" selected>Через 15 минут</option><option value="30">Через 30 минут</option><option value="60">Через час</option></select></label>
 <label><input type="checkbox" id="gameOn">Игровой режим</label>
 <label><input type="checkbox" id="detectGames">Включать при запуске игры</label>
 <p>Проверять локально раз в 15 секунд, запущена ли поддерживаемая игра, например Dota 2 или CS2.</p>
 <p>В игровом режиме останавливаются анимации фона и сразу засыпают свободные вкладки. Закреплённые страницы, формы с правками, воспроизведение и загрузки остаются активными.</p>
+<form id="napForm"><label for="napSites">Не усыплять эти сайты и их поддомены</label><textarea id="napSites" rows="2" placeholder="Один домен в строке" spellcheck="false"></textarea><button>Сохранить исключения</button></form>
 <output id="napStats" aria-live="polite"></output>
 <button id="napNow">Усыпить свободные</button><button id="wakeAll">Разбудить все</button><button id="showTasks">Диспетчер задач WebView2</button>
 </div>
+<div id="pageKitView" class="extra" hidden>
+<div id="siteKit"><p id="siteHost"></p>
+<label><input type="checkbox" id="readingMode">Режим чтения</label>
+<label><input type="checkbox" id="nightMode">Тёмная тема сайта</label>
+<label>Размер текста <output id="textScaleOut"></output><input type="range" min="70" max="200" step="10" id="textScale"></label>
+<button id="fullShot">Снимок всей страницы</button><button id="cropShot">Выбрать область</button><button id="makeQr">QR-код ссылки</button></div>
+<label>Быстрые заметки<textarea id="scratch" rows="5" maxlength="50000" placeholder="Напишите здесь…"></textarea></label><small id="scratchState"></small></div>
+<div id="imageView" class="extra" hidden><p id="imageHint"></p><div id="imageFrame"><canvas id="shot"></canvas><div id="selectionBox" hidden></div></div><button id="saveShot">Сохранить PNG…</button><button id="resetCrop">Выбрать заново</button></div>
+<div id="controlView" class="extra" hidden>
+<div id="meters" aria-live="off"></div><p id="controlStats"></p>
+<button id="powerLink">Сон и игровой режим</button><button id="taskLink">Диспетчер задач</button>
+<label>Мои игры · по одному имени процесса в строке<textarea id="gameList" rows="3" placeholder="game.exe"></textarea></label>
+<button id="saveGames">Сохранить список</button>
+<h3>Окно и фон</h3>
+<label><input type="checkbox" id="verticalMode">Вертикальные вкладки</label>
+<button id="spacesLink">Рабочие пространства</button>
+<label>Яркость фона <output id="brightnessOut"></output><input id="brightness" type="range" min="25" max="140" step="5"></label>
+<label>Интенсивность погоды <output id="intensityOut"></output><input id="intensity" type="range" min="0" max="200" step="10"></label>
+<label>Частота отрисовки фона<select id="frameLimit"><option>15</option><option>24</option><option selected>30</option><option>60</option></select></label>
+</div>
+<div id="importView" class="extra" hidden>
+<p>Выберите экспорт закладок в HTML или JSON Chromium либо историю из Google Takeout в JSON. Вкладки и текущая библиотека сохранятся.</p>
+<input id="importSource" type="file" accept=".html,.htm,.json" aria-label="Файл экспорта">
+<p id="importCount"></p><button id="applyImport" disabled>Импортировать</button></div>
 <div id="preferencesView" hidden>
 <input id="prefSearch" type="search" placeholder="Поиск по настройкам" aria-label="Поиск по настройкам">
 <div id="prefList"></div></div>
-<div id="translator" hidden><p>Google Переводчик получит адрес страницы и откроет перевод в новой вкладке. Для закрытых страниц и ссылок с личными данными перевод не подходит.</p>
+<div id="translator" hidden>
 <p id="translationUrl"></p><label>Перевести на <select id="targetLang"><option value="ru">Русский</option><option value="en">Английский</option><option value="de">Немецкий</option><option value="fr">Французский</option><option value="es">Испанский</option><option value="uk">Украинский</option></select></label>
-<button id="sendTranslation">Перевести в Google</button></div>
-<form id="rules"><label><input id="blockAds" type="checkbox">Блокировать рекламные домены</label><small>Встроенный список обновляется вместе с Gobro. Исключения ниже действуют и для него.</small><label><input id="enabled" type="checkbox">Блокировать запросы к доменам</label>
-<label>По одному домену в строке, включая поддомены<textarea id="hosts" rows="5" spellcheck="false" placeholder="tracker.example"></textarea></label>
-<label>Исключения для сайтов, по одному в строке<textarea id="exceptions" rows="3" spellcheck="false" placeholder="https://example.org"></textarea></label>
+<p>Google получит адрес страницы или выбранный текст. Не отправляйте личные данные.</p>
+<button id="sendTranslation">Перевести страницу в Google</button>
+<details id="localOptions"><summary>Локальный перевод WebView2</summary>
+<button id="localTranslate">Перевести на месте</button>
+<output id="localStatus" aria-live="polite"></output></details>
+<label>Выделенный текст<textarea id="selectedText" maxlength="4000" rows="4" placeholder="Выделите фразу на сайте или введите здесь"></textarea></label>
+<button id="sendSelection">Перевести текст в Google</button></div>
+<form id="rules"><label><input id="blockAds" type="checkbox">Блокировать рекламные домены</label><label><input id="blockTrackers" type="checkbox">Блокировать трекеры</label>
+<label><input id="autoFilters" type="checkbox">Блокировать по обновляемому списку</label>
+<small id="filterStatus"></small><button type="button" id="exceptSite"></button><label><input id="enabled" type="checkbox">Блокировать запросы к доменам</label>
+<label>По одному домену в строке, включая поддомены<textarea id="hosts" rows="3" spellcheck="false" placeholder="tracker.example"></textarea></label>
+<label>Исключения для сайтов, по одному в строке<textarea id="exceptions" rows="2" spellcheck="false" placeholder="https://example.org"></textarea></label>
 <p>Рекламные запросы SoundCloud фильтруются автоматически. Исключения действуют и для них.</p><p id="blockedCount"></p><p id="ruleHint"></p><button>Сохранить</button></form>
 <form id="appearance">
 <div id="heroSettings">
@@ -155,7 +202,11 @@
 <p id="fileCaution" role="alert" hidden>Файл может быть опасен. Проверьте источник и имя файла. Сохраняйте его, только если доверяете сайту.</p>
 <label id="zoneWarning" hidden><input id="allowUnmarked" type="checkbox"> Сохранить без метки безопасности Windows на этом диске</label><div class="row saveActions"><button type="button" id="cancelSave">Отмена</button><button id="confirmSave">Сохранить</button></div>
 </form>
-<section id="downloads"><div id="jobs"></div></section>
+<section id="downloads"><details id="downloadPrefs"><summary>Папка, очередь и история</summary>
+<button id="defaultFolder">Выбрать папку…</button><button id="resetFolder">Сбросить</button><p id="folderLabel"></p>
+<label>Одновременные загрузки<select id="parallelLimit"><option value="0">Без очереди</option><option>1</option><option>2</option><option>3</option><option>5</option></select></label>
+<label><input type="checkbox" id="notifyDone" checked>Сообщать о завершении</label>
+<button id="forgetJobs">Очистить историю</button></details><div id="jobs"></div></section>
 <form id="launchForm">
 <label>Открывать<select id="mode"><option value="new">Новую вкладку</option><option value="last">Предыдущую сессию</option><option value="pages">Заданные страницы</option></select></label>
 <div id="pageList"><label>По одному адресу в строке<textarea id="pages" rows="5"></textarea></label><button type="button" id="current">Взять открытые страницы</button></div>
@@ -202,6 +253,7 @@
 <form id="newLogin" autocomplete="off" hidden>
 <label>Адрес сайта<input id="loginSite" type="text" inputmode="url" required placeholder="https://example.org" maxlength="8192"></label>
 <label>Логин<input id="loginUser" maxlength="4096"></label>
+<button type="button" id="generatePass">Создать надёжный пароль</button>
 <label>Пароль<input id="loginPass" type="password" required autocomplete="new-password" maxlength="16384"></label>
 <div class="row"><button id="saveLogin" type="submit" class="primary">Сохранить</button><button type="button" id="cancelLogin">Отмена</button></div>
 </form>

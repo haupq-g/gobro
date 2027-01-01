@@ -247,7 +247,13 @@ pub fn command(dir:&Path,owner:&str,action:&str,mut value:Value)->Result<Value>{
         }
         save(&path,&[],&s.key,&entries)?;
     }
-    Ok(json!({"items":entries.iter().map(|e|json!({"url":e.url,"username":e.username})).collect::<Vec<_>>(),"report":report}))
+    let mut counts=std::collections::HashMap::new();
+    for e in &entries{*counts.entry(&e.password).or_insert(0)+=1;}
+    Ok(json!({"items":entries.iter().map(|e|{
+        let mut item=json!({"url":e.url,"username":e.username});
+        if counts[&e.password]>1{item["reused"]=json!(true);}
+        item
+    }).collect::<Vec<_>>(),"report":report}))
 }
 
 #[cfg(test)]
@@ -313,6 +319,11 @@ mod tests{
         assert_eq!(fs::read(&legacy).unwrap(),before);
         assert_eq!(clear(confirm).unwrap()["items"],json!([]));
         assert_eq!(open(Value::Null).unwrap()["items"],json!([]));
+        for i in 0..2{
+            let items=command(&dir,"test","vaultAdd",json!({"url":"https://example.org/","username":i.to_string(),"password":"test-only"})).unwrap();
+            assert_eq!(items["items"][0]["reused"]==true,i==1);
+            assert!(items["items"][0].get("password").is_none());
+        }
         lock("test");
         fs::remove_dir_all(dir).unwrap();
     }

@@ -16,7 +16,7 @@ button:disabled{opacity:.35;cursor:default}
 header{box-shadow:inset 0 -1px var(--line);background:var(--chrome);user-select:none}
 .top{position:relative;isolation:isolate;background:var(--top);height:40px;padding:0 0 0 8px}
 #tabPortrait{position:absolute;inset:0 auto 0 0;width:48%;height:100%;z-index:-1;pointer-events:none;image-rendering:pixelated;opacity:.78;mask-image:linear-gradient(to right,#000 42%,transparent)}
-body:has(#home.land:not([hidden])) #tabPortrait{opacity:1;mask-image:linear-gradient(to bottom,#0004,#000e),linear-gradient(to right,#000 86%,transparent);mask-composite:intersect}
+body:has(#home.land:not([hidden])) #tabPortrait{opacity:1}
 body:not(:has(#home.land)) #tabPortrait{display:none}
 @media(forced-colors:active){#tabPortrait{display:none}}
 @media(max-width:720px){#tabPortrait{width:39%}}
@@ -85,7 +85,7 @@ button svg,.tab i svg,#field svg{display:block;width:18px;height:18px;flex-shrin
 #menu,#info{font-size:17px}
 #bar,#field{--fill:var(--input);position:relative;isolation:isolate;flex:1;height:34px;padding:0 6px;margin:0 6px}
 #bar{max-width:1040px;margin-inline:auto;min-width:0}
-body:has(#home:not([hidden]) #field:not([hidden])) #navigation{display:none}
+body:not(.dockedHome):has(#home:not([hidden]) #field:not([hidden])) #navigation{display:none}
 #home:has(#field:not([hidden])){height:calc(100vh - 40px)}
 @media(prefers-reduced-motion:no-preference){
   #navigation{animation:reveal 180ms ease-out}
@@ -134,6 +134,11 @@ time svg{display:block;width:clamp(175px,20vw,250px);margin:auto}
 #field{--fill:#272522;flex:none;margin:0;width:min(490px,100%);height:50px;padding:0 10px;gap:10px;font-size:16px;color:#f4ecde}
 #query::placeholder{color:var(--cream)}
 #address::placeholder{color:var(--secondary)}
+#navigation #quickTranslate{flex:none;max-width:65%;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:700;color:var(--focus);height:26px;padding:0 6px;white-space:nowrap}
+#address:focus~#quickTranslate{display:none}
+#localOptions{margin-top:12px}
+#localOptions summary{cursor:pointer;color:var(--secondary)}
+#sheet #translator #sendTranslation{color:var(--input);background:var(--focus);font-weight:700;width:100%}
 #shortcuts{
   --slot:68px;--rim:8px;--cols:6;--rows:4;
   display:flex;flex-wrap:wrap;justify-content:center;gap:8px;
@@ -295,7 +300,7 @@ dialog form button,#details button,#permission button,#retry{background:var(--ra
   #gallery button:active{transform:scale(.97)}
   #gallery canvas.ready,#updateBanner{animation:dim-in .28s ease-out}
   #gallery button[aria-pressed=true]::after{animation:tile-in .2s ease-out}
-  #home{transition:background-color .32s}
+  #home,.top{transition:background-color .32s}
 }
 @keyframes tile-in{from{opacity:0;transform:translateY(6px) scale(.97)}}
 #appearance #applyHero{width:100%;min-height:36px;margin-top:12px;border-radius:5px;background:var(--focus);color:#19191c;font-weight:700}
@@ -619,6 +624,45 @@ body:has(#topLinks:not([hidden])) :is(main,#error){height:calc(100vh - 122px)}
 #prefList h3{font-size:13px;color:var(--focus);margin:14px 0 5px}
 #prefList button{display:block;width:100%;height:auto;text-align:left;white-space:normal;padding:9px 10px;border-radius:6px}
 #prefList button:hover{background:var(--hover)}
+#sheet:has(#preferencesView:not([hidden])){width:min(920px,96vw);height:min(720px,94vh);padding:24px 30px}
+#prefList{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px 30px}
+#prefList section{border-top:1px solid var(--line)}
+#prefList section button{padding-block:7px}
+#prefList h3{font-size:15px}
+#prefSearch{margin-bottom:20px}
+#sheet:has(.extra:not([hidden])){width:min(490px,94vw)}
+#sheet:has(#imageView:not([hidden])){width:min(960px,95vw)}
+.extra label,#downloadPrefs label{display:block;margin:14px 0}
+#controlView label{margin:9px 0}
+#controlView h3{margin:10px 0}
+#controlView #gameList{height:60px}
+.extra small,.extra p,#downloadPrefs p{color:var(--secondary);line-height:1.55;overflow-wrap:anywhere}
+.extra :is(textarea,input[type=range]){display:block;width:100%;margin-top:8px;accent-color:var(--focus)}
+.extra textarea{border-radius:5px;padding:10px;background:var(--input);resize:vertical}
+.extra button,#downloadPrefs button,#generatePass{border-radius:6px;background:var(--raised);margin:4px 5px 4px 0;padding:7px 10px;height:auto}
+.extra button:hover,#downloadPrefs button:hover,#generatePass:hover{background:var(--hover)}
+.extra output{float:right;color:var(--focus)}
+#meters{font-size:21px;color:var(--focus);font-variant-numeric:tabular-nums}
+#downloadPrefs{padding:8px 0;border-bottom:1px solid var(--line);margin-bottom:10px}
+#downloadPrefs summary{cursor:pointer}
+#imageFrame{width:fit-content;max-width:100%;position:relative;margin:10px auto}
+#shot{display:block;max-width:100%;max-height:62vh;touch-action:none;cursor:crosshair}
+#selectionBox{position:absolute;outline:2px solid #309afa;background:#229bff36;pointer-events:none}
+/* Keep the tab strip and the start page continuous, including at custom brightness. */
+body:has(#home.land:not([hidden])) .top{background-color:var(--dark-right,var(--tone,#141515))}
+#home #portrait,#home .portraitFade,#tabPortrait{filter:brightness(var(--brightness,100%))}
+#home.land :is(#portrait,.portraitFade){mask-image:linear-gradient(to right,#000 86%,transparent)}
+body:has(#home.land:not([hidden])) #tabPortrait{mask-image:linear-gradient(to bottom,#0004,#000),linear-gradient(to right,#000 86%,transparent);mask-composite:intersect}
+#verticalTabs{position:fixed;left:0;bottom:0;background:var(--chrome);width:180px;padding:6px;overflow:auto;z-index:3}
+#verticalTabs button{display:block;text-align:left;width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;height:36px;border-radius:5px}
+#verticalTabs [aria-current=true]{background:var(--raised);color:var(--focus)}
+body.vertical{--leftTabs:180px}
+body.vertical.hasRail{--leftTabs:232px}
+body.vertical.hasRail #verticalTabs{left:52px}
+body.vertical :is(#home,#error){margin-left:var(--leftTabs);width:calc(100% - var(--leftTabs))}
+body.vertical #panes{padding-left:var(--leftTabs)}
+body.vertical #previews{left:var(--leftTabs)}
+body.vertical #tabs .tab:not(.active){display:none}
 #translationUrl{overflow-wrap:anywhere;max-height:7em;overflow:auto}
 #translator label,#denyLabel{margin:12px 0}
 #jobs .entry{flex-wrap:wrap}
@@ -651,6 +695,7 @@ body:has(#home.land) .tab.active::before{background:var(--chrome)}
 #rail #railPower{margin-top:auto}
 body.hasRail :is(#home,#error){margin-left:52px;width:calc(100% - 52px)}
 body.hasRail #panes{padding-left:52px}
+body.dockedHome #home{margin-left:min(calc(56px + var(--dock)),100vw - 200px);width:max(calc(100vw - 56px - var(--dock)),200px);height:calc(100vh - 120px)}
 #toggleRail[aria-pressed=true]::after{content:'✓';float:right;color:var(--focus)}
 body.gaming #railPower,body.gaming #powerOptions{color:var(--focus);background:var(--raised)}
 body.gaming :is(#home,.top) *{animation-play-state:paused!important;transition:none!important}
@@ -664,3 +709,26 @@ body.gaming :is(#home,.top) *{animation-play-state:paused!important;transition:n
 #splitList button,#splitList small{display:block;width:100%;height:auto;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #splitList button{padding:10px;border-bottom:1px solid var(--line)}
 #splitList small{margin-top:4px;color:var(--secondary)}
+#peek{display:block;color:var(--text);padding:8px 11px;border:1px solid var(--line);overflow:hidden}
+#peek :is(strong,small){display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;line-height:20px}
+#peek small{color:var(--secondary)}
+#peek img{width:100%;height:118px;margin-top:8px;object-fit:cover;border-radius:4px}
+.tab.locked .closeTab{opacity:1;color:var(--focus)}
+.tab.locked.pinned .closeTab{display:flex;position:absolute;right:0;bottom:1px;width:13px;height:13px;padding:0;background:var(--top)}
+#dockSize{position:absolute;top:3px;width:92px;height:26px;margin:0;padding:0;accent-color:var(--focus);cursor:ew-resize}
+#panes:has(#dockSize:not([hidden])) #paneLeft{padding-left:107px}
+#sheet:has(:is(#sessionPanel,#railPanel,#mediaPanel,#rules,#translator):not([hidden])){width:min(440px,94vw)}
+:is(#mediaPanel,#translator,#sessionPanel) p,#filterStatus{display:block;line-height:1.55;font-size:13px;color:var(--secondary);overflow-wrap:anywhere}
+#sheet :is(#napSites,#selectedText,#setName,#shortcutUrl,#shortcutMark){display:block;width:100%;margin:7px 0 12px;padding:9px 10px;background:var(--input);border-radius:5px;resize:vertical}
+#sheet :is(#newSet,#newShortcut,#mediaPanel,#translator) button,#exceptSite{background:var(--raised);border-radius:6px;padding:8px 12px;height:auto;margin:6px 0}
+#sheet :is(#newSet,#newShortcut,#mediaPanel,#translator) button:hover,#exceptSite:hover{background:var(--hover)}
+#mediaPanel label,#translator label{display:block;margin:14px 0}
+#volume{width:100%;accent-color:var(--focus);display:block}
+#level{color:var(--focus);float:right}
+#shortcutList .entry,#setList .entry{display:flex;align-items:center;justify-content:space-between}
+#shortcutList span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rail .railSite{overflow:hidden;font-size:12px}
+#setList,#shortcutList{margin-top:14px}
+#rules p{font-size:13px;margin:9px 0}
+#rules textarea{border-radius:5px}
+#localStatus{display:block;color:var(--secondary);font-size:13px;line-height:1.55;border-bottom:1px solid var(--line);padding-bottom:12px}

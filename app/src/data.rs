@@ -54,14 +54,25 @@ pub struct Settings {
     pub toolbar:Vec<(String,String)>,
     pub links:Vec<(String,String)>
 }
-#[derive(Clone,Default,Serialize,Deserialize,Debug,PartialEq)]
+#[derive(Clone,Serialize,Deserialize,Debug,PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Rules{
-    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    #[serde(default="ads_default")]
     pub ads:bool,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub trackers:bool,
+    #[serde(default,skip_serializing_if="std::ops::Not::not")]
+    pub automatic:bool,
     pub enabled:bool,
     pub hosts:Vec<String>,
     pub exceptions:Vec<String>
+}
+// Older profiles omitted ads. Persist explicit false so opting out survives upgrades.
+fn ads_default()->bool{true}
+impl Default for Rules{
+    fn default()->Self{
+        Self{ads:ads_default(),trackers:false,automatic:false,enabled:false,hosts:vec![],exceptions:vec![]}
+    }
 }
 impl Rules{
     pub fn valid(&self)->bool{
@@ -74,6 +85,11 @@ impl Rules{
     pub fn blocks(&self,resource:&Url,top:&str)->bool{
         if !matches!(resource.scheme(),"http"|"https") || self.exceptions.iter().any(|s|s==top){return false}
         let host=resource.host_str().unwrap_or("").trim_end_matches('.');
+        if self.automatic&&crate::filters::matches(host){return true}
+        if self.trackers&&["google-analytics.com","analytics.google.com","googletagmanager.com","stats.g.doubleclick.net",
+            "mc.yandex.ru","mc.yandex.com","hotjar.com","hotjar.io","clarity.ms","mixpanel.com","amplitude.com",
+            "api.segment.io","cdn.segment.com","mouseflow.com","fullstory.com","pixel.quantserve.com","scorecardresearch.com"]
+            .iter().any(|&s|host==s||host.strip_suffix(s).is_some_and(|p|p.ends_with('.'))){return true}
         if matches!(top,"https://soundcloud.com"|"https://www.soundcloud.com"|"https://m.soundcloud.com"){
             let path=resource.path();
             if ((host=="soundcloud.com"||host.ends_with(".soundcloud.com")) &&
@@ -112,7 +128,12 @@ fn ad_filter(){
     let mut r=Rules::default();
     let ad=Url::parse("https://a.doubleclick.net/banner").unwrap();
     let site="https://example.org";
-    assert!(!r.blocks(&ad,site));
+    assert!(r.blocks(&ad,site));
+    let old:Rules=serde_json::from_str(r#"{"enabled":false,"hosts":[],"exceptions":[]}"#).unwrap();
+    assert!(old.ads);
+    r.ads=false;
+    let saved:Rules=serde_json::from_value(serde_json::to_value(&r).unwrap()).unwrap();
+    assert!(!saved.blocks(&ad,site));
     r.ads=true;
     assert!(r.blocks(&ad,site));
     assert!(!r.blocks(&Url::parse("https://notdoubleclick.net/").unwrap(),site));
@@ -134,7 +155,11 @@ fn soundcloud_ads(){
 }
 #[test]
 fn filtering(){
-    let mut r=Rules{ads:false,enabled:true,hosts:vec!["ads.test".into()],exceptions:vec!["https://a.test".into()]};
+    let mut r=Rules{trackers:true,enabled:true,hosts:vec!["ads.test".into()],exceptions:vec!["https://a.test".into()],..Default::default()};
+    let tracker=Url::parse("https://www.google-analytics.com/a").unwrap();
+    assert!(r.blocks(&tracker,"https://other.example"));
+    assert!(!r.blocks(&tracker,"https://a.test"));
+    assert!(!r.blocks(&Url::parse("https://notgoogle-analytics.com/a").unwrap(),""));
     assert!(r.valid());
     let u=Url::parse("https://cdn.ads.test./script.js").unwrap();
     assert!(r.blocks(&u,"https://a.test:8080"));
