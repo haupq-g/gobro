@@ -159,8 +159,7 @@ pub fn private_lock(dir:&Path)->Result<File>{
 }
 
 fn inspect(p:&Webview)->Result<(Vec<Value>,bool)>{
-    let mut windows=Vec::new();
-    let mut dirty=false;
+    let mut panels=0;
     let mut views=p.webviews().into_values().collect::<Vec<_>>();
     views.sort_by_key(|v|(v.label()!=p.label(),v.label().to_string()));
     let (tx,rx)=mpsc::channel();
@@ -168,14 +167,26 @@ fn inspect(p:&Webview)->Result<(Vec<Value>,bool)>{
     for v in views{
         let panel=v.label().starts_with("panel");
         if panel&&!v.window().is_visible()?{continue}
+        if panel{panels+=1}
         let script=if panel{"updateSnapshot()"}else{"window.gobroEdited !== false || !!document.querySelector('iframe,frame')"};
         let tx=tx.clone();
         let index=count;
-        v.eval_with_callback(script,move|s|{let _=tx.send((index,panel,s));})?;
+        if let Err(e)=v.eval_with_callback(script,move|s|{let _=tx.send((index,panel,s));})&&panel{return Err(e.into())}
         count+=1;
     }
+    drop(tx);
+    collect_snapshots(rx,count,panels,Duration::from_secs(4))
+}
+
+fn collect_snapshots(rx:mpsc::Receiver<(usize,bool,String)>,count:usize,panels:usize,timeout:Duration)->Result<(Vec<Value>,bool)>{
+    let mut windows=Vec::new();
+    let mut dirty=false;
+    let start=Instant::now();
     for _ in 0..count{
-        let (index,panel,s)=rx.recv_timeout(Duration::from_secs(4)).map_err(|_|"Вкладка не отвечает")?;
+        let Ok((index,panel,s))=rx.recv_timeout(timeout.saturating_sub(start.elapsed())) else{
+            dirty=true;
+            break
+        };
         if panel{
             let value:Value=serde_json::from_str(&s)?;
             store::snapshot(&value)?;
@@ -183,6 +194,7 @@ fn inspect(p:&Webview)->Result<(Vec<Value>,bool)>{
             windows.push((index,value));
         }else{dirty|=s!="false"}
     }
+    if windows.len()!=panels{return Err("Не удалось сохранить вкладки всех окон".into())}
     if windows.is_empty(){return Err("Нет открытых окон".into())}
     windows.sort_by_key(|w|w.0);
     if windows.iter().map(|(_,w)|w["tabs"].as_array().unwrap().len()).sum::<usize>()>100{
@@ -358,6 +370,15 @@ pub fn ready(dir:&Path)->Result<()>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn missing_page_requires_confirmation_but_missing_window_blocks_restart(){
+        for panels in [1,2]{
+            let (tx,rx)=mpsc::channel();
+            tx.send((0,true,json!({"active":0,"tabs":[""],"edited":false}).to_string())).unwrap();
+            let result=collect_snapshots(rx,2,panels,Duration::ZERO);
+            if panels==1{assert!(result.unwrap().1)}else{assert!(result.is_err())}
+        }
+    }
     use ring::signature::{Ed25519KeyPair,KeyPair};
     #[test]
     fn only_new_signed_releases(){

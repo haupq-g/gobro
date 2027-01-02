@@ -499,6 +499,7 @@ async function dialog(id,title){
   hideLogins()
   if(!$('finder').hidden)await stopFind()
   if(sheet.open)await dismiss(false)
+  if(id==='actions'||id==='downloads')await previewPages()
   await call('overlay')
   if(id==='saveFile')resetZone()
   if(id==='downloads'||id==='saveFile'){
@@ -1142,16 +1143,8 @@ submit('rules',async()=>{
   await dismiss()
 })
 
-async function menu(){
-  const available=!!active.url&&!active.error
-  for(const id of ['zoom','find','print','pdf'])$(id).hidden=!available
-  $('translatePage').hidden=!available
-  $('splitPages').hidden=!available
-  $('splitPages').textContent=pair?'Завершить разделение':'Разделить экран'
-  icon($('splitPages'),'split',true)
-  if(available)$('resetZoom').textContent=await page('zoom')+'%'
-  $('screen').querySelector('span').textContent=full?'Выйти из полного экрана ':'На весь экран '
-  if(available){
+async function previewPages(){
+  if(active.url&&!active.error){
     $('previews').style.top=document.querySelector('header').offsetHeight+'px'
     const pages=pair&&!video?pair:[active]
     $('previews').classList.toggle('dual',pages.length===2)
@@ -1165,6 +1158,16 @@ async function menu(){
       }catch{ /* The menu also works before the site has painted. */ }
     }))
   }
+}
+async function menu(){
+  const available=!!active.url&&!active.error
+  for(const id of ['zoom','find','print','pdf'])$(id).hidden=!available
+  $('translatePage').hidden=!available
+  $('splitPages').hidden=!available
+  $('splitPages').textContent=pair?'Завершить разделение':'Разделить экран'
+  icon($('splitPages'),'split',true)
+  if(available)$('resetZoom').textContent=await page('zoom')+'%'
+  $('screen').querySelector('span').textContent=full?'Выйти из полного экрана ':'На весь экран '
   await dialog('actions','gobro')
   $('menu').setAttribute('aria-expanded','true')
 }
