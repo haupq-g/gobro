@@ -420,7 +420,9 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert.deepEqual(await page.evaluate(()=>window.mediaCommand),[1,'nextTrack'])
     await page.evaluate(()=>window.receive(1,{playing:false,muted:false}))
     await page.waitForFunction(()=>document.querySelector('#toggleTrack').title==='Продолжить')
+    await page.evaluate(()=>window.receive(1,{asleep:true}))
     await page.locator('#toggleTrack').click()
+    assert.equal(await page.evaluate(()=>tabs[0].asleep),false)
     assert.deepEqual(await page.evaluate(()=>window.mediaCommand),[1,'toggleTrack'])
     const width=async()=> (await page.locator('#wordmark').boundingBox()).width
     const initial=await width()
@@ -512,6 +514,7 @@ const {chromium}=createRequire(path.join(process.cwd(),'package.json'))('playwri
     assert(await page.locator('.top').evaluate(el=>el.scrollWidth<=el.clientWidth))
     await page.locator('#musicSource').click()
     await nav.waitFor()
+    assert(await page.locator('#tabPortrait').isHidden())
     assert(await page.locator('#player').isVisible())
     await page.evaluate(()=>window.receive(1,{playing:true,muted:true}))
     await page.locator('#player').waitFor({state:'hidden'})

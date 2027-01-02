@@ -97,7 +97,11 @@ for(const action of ['previousTrack','toggleTrack','nextTrack']){
   icon(control,action==='toggleTrack'?'pause':action)
   control.onclick=()=>{
     const tab=music
-    if(tab)run(()=>tabs.includes(tab)&&call('media',tab.id,action))
+    if(tab)run(async()=>{
+      if(!tabs.includes(tab))return
+      await wakeTab(tab)
+      await call('media',tab.id,action)
+    })
   }
 }
 $('musicSource').onclick=()=>{
@@ -762,7 +766,8 @@ window.receive=(id,event)=>run(async()=>{
     thumbnails.delete(t)
     if(pendingLogin.has(t)&&pendingLogin.get(t).origin!==new URL(event.start).origin)pendingLogin.delete(t)
     if(t===active)resetLoginOffer()
-    if(music===t){music=null;t.playing=false}
+    if(music===t)music=null
+    t.playing=false
     t.filtered=0
     if(t.grants)t.grants.previous=true
     if(t===active&&!$('finder').hidden)await stopFind()

@@ -331,7 +331,11 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
             let command=action.to_owned();
             let (tx,rx)=std::sync::mpsc::channel();
             target.with_webview(move|wv|{
-                let _=tx.send(native::performance(wv.controller(),h,id,&command));
+                let result=native::performance(wv.controller(),h,id,&command);
+                let _=tx.send(match result{
+                    Err(e) if command=="sleepTab"&&e.code().0 as u32==0x8007139F=>Ok(false),
+                    other=>other
+                });
             })?;
             return Ok(json!(rx.recv()??))
         }
@@ -360,7 +364,8 @@ fn execute(panel:Webview,action:&str,id:u32,value:Value)->Result<Value>{
                 }
             }
             layout(&w,w.inner_size()?)?;
-            let focus=value["focus"]!=false&&value!=false;
+            let focus=value["focus"]!=false&&value!=false&&!w.is_minimized()?
+                &&unsafe{windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow()}==w.hwnd()?;
             if let Some(v)=other{v.show()?}
             if let Some(v)=target{
                 v.show()?;
