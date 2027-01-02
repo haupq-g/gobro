@@ -111,8 +111,7 @@ main{container-type:inline-size;--accent:var(--hero-accent,#ebb575);--focus:colo
   --well:color-mix(in srgb,var(--accent) 10%,#101013);
   --cream:color-mix(in srgb,var(--focus) 18%,#fff0d6);
   justify-content:safe center;padding:14px 5% 46px;gap:clamp(16px,2.4vh,26px)}
-main.land{padding-left:51%;background:radial-gradient(ellipse 32% 60% at 73% 48%,color-mix(in srgb,var(--accent) 4%,transparent),transparent 83%),var(--tone,#141515)}
-main.land[data-flat]{background-image:none}
+main.land{padding-left:51%;background:var(--tone,#141515)}
 body:has(#home[data-dark-right]){
   --dark-right:#090a0c;--top:var(--dark-right);--chrome:#101114;--input:#08090b;
   --raised:#27292d;--line:#303135

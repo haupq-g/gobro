@@ -1455,7 +1455,6 @@ function tintPortrait(source){
 let portraitTone=neutralTone
 function applyBackground(){
   $('home').toggleAttribute('data-dark-right',localStorage.getItem('darkRight')==='on')
-  $('home').toggleAttribute('data-flat',localStorage.getItem('homeGlow')==='off')
   resizePortrait()
   syncPortrait()
 }
@@ -2167,7 +2166,6 @@ async function appearance(){
   hints.checked=localStorage.getItem('hints')!=='off'
   for(const input of $('appearance').querySelectorAll('input[value]'))input.checked=!settings.hidden.includes(input.value)
   $('darkRight').checked=$('home').hasAttribute('data-dark-right')
-  $('homeGlow').checked=!$('home').hasAttribute('data-flat')
   $('showScenes').lastElementChild.textContent=landscapes.size
   icon($('applyHero'),'check',true)
   await dialog('appearance','Вид новой вкладки')
@@ -2188,13 +2186,12 @@ click('look',appearance)
 click('custom',appearance)
 function applyHomeColors(){
   localStorage.setItem('darkRight',$('darkRight').checked?'on':'off')
-  localStorage.setItem('homeGlow',$('homeGlow').checked?'on':'off')
   applyBackground()
 }
 function homeOptions(){
   return {frequent:false,hidden:[...$('appearance').querySelectorAll('input[type=checkbox][value]:not(:checked)')].map(el=>el.value)}
 }
-$('darkRight').onchange=$('homeGlow').onchange=applyHomeColors
+$('darkRight').onchange=applyHomeColors
 for(const input of $('appearance').querySelectorAll('input[value]')){
   input.onchange=()=>run(async()=>{
     await save(homeOptions(),false)

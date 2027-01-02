@@ -10,6 +10,7 @@ def workspace():
         js("(()=>{const c=document.createElement('canvas'),ctx=c.getContext('2d');ctx.fillStyle='"+color+"';ctx.fillRect(0,0,c.width,c.height);tintPortrait(c)})();true")
         assert js("getComputedStyle(document.body).getPropertyValue('--accent')===getComputedStyle($('home')).getPropertyValue('--accent')")
         wait("getComputedStyle(document.querySelector('.top')).backgroundColor===getComputedStyle($('home')).backgroundColor")
+        assert js("getComputedStyle($('home')).backgroundImage==='none'")
         tone=js("getComputedStyle(document.querySelector('header')).backgroundColor")
         if color=='#ff0000':first=tone
         else:assert tone!=first

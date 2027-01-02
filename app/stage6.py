@@ -573,17 +573,17 @@ def inventory():
     wait("!sheet.open&&settings.links[0][0]==='New'")
     click('custom')
     wait("sheet.open&&!$('appearance').hidden")
-    assert js("$('homeGlow').checked&&!$('blackRight').checked")
-    js("$('homeGlow').click();$('blackRight').click();true")
-    wait("sheet.open&&portraitTone==='#000'&&getComputedStyle($('home')).backgroundImage==='none'")
+    assert js("!$('darkRight').checked")
+    js("$('darkRight').click();true")
+    wait("sheet.open&&portraitTone.trim()==='#090a0c'&&getComputedStyle($('home')).backgroundImage==='none'")
     dark="getComputedStyle(document.querySelector('header')).backgroundColor==='rgb(9, 9, 10)'"
     assert js("(()=>{const t=$('headerTint'),ctx=t.getContext('2d');return t.width===canvas.width&&t.clientWidth===canvas.clientWidth&&ctx.getImageData(0,0,1,1).data[3]===255&&ctx.getImageData(t.width-1,0,1,1).data[3]===0})()")
     surfaces="[getComputedStyle($('field'),'::before').backgroundColor,getComputedStyle($('shortcuts')).backgroundColor,getComputedStyle(document.querySelector('#links .link'),'::before').backgroundColor]"
     neutral=['rgb(16, 16, 17)','rgb(37, 37, 39)','rgb(17, 17, 18)']
     assert js(dark) and js(surfaces)==neutral,js(surfaces)
-    js("$('blackRight').click();true")
+    js("$('darkRight').click();true")
     assert not js(dark) and all(a!=b for a,b in zip(js(surfaces),neutral))
-    js("$('blackRight').click();true")
+    js("$('darkRight').click();true")
     click('pixelHeader')
     wait("!strip.clientWidth&&!clip.paused")
     click('dismiss')

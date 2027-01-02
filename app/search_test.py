@@ -9,7 +9,7 @@ def search():
  s.wait("$('suggestions').firstChild?.value==='погода'")
  s.click('custom')
  s.wait("sheet.open")
- assert s.js("hints.checked&&hints.parentElement.offsetWidth>=$('homeGlow').parentElement.offsetWidth*1.9")
+ assert s.js("hints.checked&&hints.parentElement.offsetWidth>=$('darkRight').parentElement.offsetWidth*1.9")
  s.js("$('query').value='gjujlf';$('query').oninput();true")
  s.wait("hintList.firstChild?.value==='погода'")
  s.click('hints')
